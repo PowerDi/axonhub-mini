@@ -23,7 +23,7 @@ function between(start, end) {
 test('native protocol preferences coexist with persisted Mini restrictions', () => {
   assert.match(source, /translateLegacyResponsesModelPolicies\(channel, channel\.settings\?\.modelApiFormatPolicies\)/);
   assert.match(source, /getInitialModelProtocols/);
-  assert.match(source, /patch: \{ modelProtocols, \.\.\.\(translatedPolicies/);
+  assert.match(source, /patch: \{ modelProtocols, preferResponsesWebSocket, \.\.\.\(translatedPolicies/);
 });
 
 test('Codex shows a fixed Responses label with the shared WebSocket checkbox, derived URL and upgrade note', () => {
@@ -89,4 +89,15 @@ test('detail view and labels recognize the WebSocket Responses format', () => {
     const messages = JSON.parse(readFileSync(new URL(`../../../locales/${locale}/channels.json`, import.meta.url), 'utf8'));
     assert.ok(messages['channels.dialogs.fields.apiFormat.formats.openai/responses-ws'], `${locale} WebSocket format label missing`);
   }
+});
+
+test('WebSocket routing preference is separate from endpoint availability and defaults off', () => {
+  assert.match(
+    source,
+    /const canPreferResponsesWebSocket =\s*availableProtocolFormats\.includes\(OPENAI_RESPONSES\) && availableProtocolFormats\.includes\(OPENAI_RESPONSES_WEBSOCKET\)/
+  );
+  const toggle = between('{canPreferResponsesWebSocket && (', '{/* Default endpoints */}');
+  assert.match(toggle, /checked=\{preferResponsesWebSocket \?\? channel\.settings\?\.preferResponsesWebSocket \?\? false\}/);
+  const save = between('const handleSave = useCallback', 'const handleKeyDown = useCallback');
+  assert.match(save, /patch: \{ modelProtocols, preferResponsesWebSocket, \.\.\.\(translatedPolicies \? \{ modelApiFormatPolicies: translatedPolicies \} : \{\}\) \}/);
 });

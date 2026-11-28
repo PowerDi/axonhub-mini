@@ -34,6 +34,7 @@ import {
   ProxyConfig,
   ChannelPolicies,
   ChannelModelPrice,
+  ModelPrice,
   SaveChannelModelPriceInput,
   channelModelPriceSchema,
   TestChannelAPIKeysPayload,
@@ -99,6 +100,13 @@ const CREATE_CHANNEL_MUTATION = `
           disableUntilCron
           disableUntilTimezone
         }
+        scheduledDisable {
+          disableCron
+          disableTimezone
+          reenableMode
+          reenableCron
+          reenableTimezone
+        }
       }
       supportedModels
       autoSyncSupportedModels
@@ -107,6 +115,7 @@ const CREATE_CHANNEL_MUTATION = `
       tags
       defaultTestModel
       settings {
+        realtime { enabled protocol baseURL path handshakeTimeoutMs clientEventsPerSecond }
         extraModelPrefix
         independentListing
         independentDisplayName
@@ -128,6 +137,7 @@ const CREATE_CHANNEL_MUTATION = `
         hideOriginalModels
         hideMappedModels
         lowercaseModelId
+        syncModelPrices
         quotaRoutingMode
         proxy {
           type
@@ -139,10 +149,12 @@ const CREATE_CHANNEL_MUTATION = `
         transformOptions {
           forceArrayInstructions
           forceArrayInputs
+          forceArrayStop
           replaceDeveloperRoleWithSystem
           reasoningEffortMapping { from to }
         }
         passThroughUserAgent
+        preferResponsesWebSocket
         passThroughBody
         responseTimeout {
           mode
@@ -184,12 +196,14 @@ const CREATE_CHANNEL_MUTATION = `
         path
         baseURL
         transport
+        handshakeTimeoutMs
       }
       endpoints {
         apiFormat
         path
         baseURL
         transport
+        handshakeTimeoutMs
       }
     }
   }
@@ -217,6 +231,13 @@ const DUPLICATE_CHANNEL_MUTATION = `
           disableUntilCron
           disableUntilTimezone
         }
+        scheduledDisable {
+          disableCron
+          disableTimezone
+          reenableMode
+          reenableCron
+          reenableTimezone
+        }
       }
       supportedModels
       autoSyncSupportedModels
@@ -225,6 +246,7 @@ const DUPLICATE_CHANNEL_MUTATION = `
       tags
       defaultTestModel
       settings {
+        realtime { enabled protocol baseURL path handshakeTimeoutMs clientEventsPerSecond }
         extraModelPrefix
         independentListing
         independentDisplayName
@@ -246,6 +268,7 @@ const DUPLICATE_CHANNEL_MUTATION = `
         hideOriginalModels
         hideMappedModels
         lowercaseModelId
+        syncModelPrices
         quotaRoutingMode
         proxy {
           type
@@ -257,10 +280,12 @@ const DUPLICATE_CHANNEL_MUTATION = `
         transformOptions {
           forceArrayInstructions
           forceArrayInputs
+          forceArrayStop
           replaceDeveloperRoleWithSystem
           reasoningEffortMapping { from to }
         }
         passThroughUserAgent
+        preferResponsesWebSocket
         passThroughBody
         responseTimeout {
           mode
@@ -302,12 +327,14 @@ const DUPLICATE_CHANNEL_MUTATION = `
         path
         baseURL
         transport
+        handshakeTimeoutMs
       }
       endpoints {
         apiFormat
         path
         baseURL
         transport
+        handshakeTimeoutMs
       }
     }
   }
@@ -335,6 +362,13 @@ const BULK_CREATE_CHANNELS_MUTATION = `
           disableUntilCron
           disableUntilTimezone
         }
+        scheduledDisable {
+          disableCron
+          disableTimezone
+          reenableMode
+          reenableCron
+          reenableTimezone
+        }
       }
       supportedModels
       autoSyncSupportedModels
@@ -343,6 +377,7 @@ const BULK_CREATE_CHANNELS_MUTATION = `
       tags
       defaultTestModel
       settings {
+        realtime { enabled protocol baseURL path handshakeTimeoutMs clientEventsPerSecond }
         extraModelPrefix
         independentListing
         independentDisplayName
@@ -364,6 +399,7 @@ const BULK_CREATE_CHANNELS_MUTATION = `
         hideOriginalModels
         hideMappedModels
         lowercaseModelId
+        syncModelPrices
         quotaRoutingMode
         proxy {
           type
@@ -375,10 +411,12 @@ const BULK_CREATE_CHANNELS_MUTATION = `
         transformOptions {
           forceArrayInstructions
           forceArrayInputs
+          forceArrayStop
           replaceDeveloperRoleWithSystem
           reasoningEffortMapping { from to }
         }
         passThroughUserAgent
+        preferResponsesWebSocket
         passThroughBody
         responseTimeout {
           mode
@@ -420,12 +458,14 @@ const BULK_CREATE_CHANNELS_MUTATION = `
         path
         baseURL
         transport
+        handshakeTimeoutMs
       }
       endpoints {
         apiFormat
         path
         baseURL
         transport
+        handshakeTimeoutMs
       }
     }
   }
@@ -452,6 +492,13 @@ const CHANNEL_FIELDS_FRAGMENT = `
           disableUntilCron
           disableUntilTimezone
         }
+        scheduledDisable {
+          disableCron
+          disableTimezone
+          reenableMode
+          reenableCron
+          reenableTimezone
+        }
       }
       supportedModels
       autoSyncSupportedModels
@@ -460,6 +507,7 @@ const CHANNEL_FIELDS_FRAGMENT = `
       tags
       defaultTestModel
       settings {
+        realtime { enabled protocol baseURL path handshakeTimeoutMs clientEventsPerSecond }
         extraModelPrefix
         independentListing
         independentDisplayName
@@ -481,6 +529,7 @@ const CHANNEL_FIELDS_FRAGMENT = `
         hideOriginalModels
         hideMappedModels
         lowercaseModelId
+        syncModelPrices
         quotaRoutingMode
         proxy {
           type
@@ -492,10 +541,12 @@ const CHANNEL_FIELDS_FRAGMENT = `
         transformOptions {
           forceArrayInstructions
           forceArrayInputs
+          forceArrayStop
           replaceDeveloperRoleWithSystem
           reasoningEffortMapping { from to }
         }
         passThroughUserAgent
+        preferResponsesWebSocket
         passThroughBody
         responseTimeout {
           mode
@@ -538,12 +589,14 @@ const CHANNEL_FIELDS_FRAGMENT = `
         path
         baseURL
         transport
+        handshakeTimeoutMs
       }
       endpoints {
         apiFormat
         path
         baseURL
         transport
+        handshakeTimeoutMs
       }
   }
 `;
@@ -634,12 +687,14 @@ const SAVE_CHANNEL_ENDPOINTS_MUTATION = `
         path
         baseURL
         transport
+        handshakeTimeoutMs
       }
       endpoints {
         apiFormat
         path
         baseURL
         transport
+        handshakeTimeoutMs
       }
     }
   }
@@ -725,14 +780,17 @@ const BULK_IMPORT_CHANNELS_MUTATION = `
           path
           baseURL
           transport
+          handshakeTimeoutMs
         }
         endpoints {
           apiFormat
           path
           baseURL
           transport
+          handshakeTimeoutMs
         }
         settings {
+        realtime { enabled protocol baseURL path handshakeTimeoutMs clientEventsPerSecond }
           extraModelPrefix
           independentListing
           independentDisplayName
@@ -754,14 +812,17 @@ const BULK_IMPORT_CHANNELS_MUTATION = `
           hideOriginalModels
           hideMappedModels
           lowercaseModelId
+          syncModelPrices
           quotaRoutingMode
           transformOptions {
             forceArrayInstructions
             forceArrayInputs
+            forceArrayStop
             replaceDeveloperRoleWithSystem
             reasoningEffortMapping { from to }
           }
           passThroughUserAgent
+          preferResponsesWebSocket
           passThroughBody
           responseTimeout {
             mode
@@ -991,14 +1052,17 @@ const BULK_UPDATE_CHANNEL_ORDERING_MUTATION = `
           path
           baseURL
           transport
+          handshakeTimeoutMs
         }
         endpoints {
           apiFormat
           path
           baseURL
           transport
+          handshakeTimeoutMs
         }
         settings {
+        realtime { enabled protocol baseURL path handshakeTimeoutMs clientEventsPerSecond }
           extraModelPrefix
           independentListing
           independentDisplayName
@@ -1020,14 +1084,17 @@ const BULK_UPDATE_CHANNEL_ORDERING_MUTATION = `
           hideOriginalModels
           hideMappedModels
           lowercaseModelId
+          syncModelPrices
           quotaRoutingMode
           transformOptions {
             forceArrayInstructions
             forceArrayInputs
+            forceArrayStop
             replaceDeveloperRoleWithSystem
             reasoningEffortMapping { from to }
           }
           passThroughUserAgent
+          preferResponsesWebSocket
           passThroughBody
           responseTimeout {
             mode
@@ -1082,6 +1149,7 @@ const ALL_CHANNEL_SUMMARYS_QUERY = `
         path
         baseURL
         transport
+        handshakeTimeoutMs
       }
       allModelEntries {
         requestModel
@@ -1107,6 +1175,13 @@ const CHANNEL_AUTO_DISABLE_COPY_SOURCES_QUERY = `
           disableDurationMinutes
           disableUntilCron
           disableUntilTimezone
+        }
+        scheduledDisable {
+          disableCron
+          disableTimezone
+          reenableMode
+          reenableCron
+          reenableTimezone
         }
       }
     }
@@ -1134,6 +1209,13 @@ const BULK_UPDATE_CHANNEL_AUTO_DISABLE_MUTATION = `
             disableUntilCron
             disableUntilTimezone
           }
+          scheduledDisable {
+            disableCron
+            disableTimezone
+            reenableMode
+            reenableCron
+            reenableTimezone
+          }
         }
       }
     }
@@ -1145,8 +1227,31 @@ const FETCH_MODELS_QUERY = `
     fetchModels(input: $input) {
       models {
         id
+        pricing {
+          items {
+            itemCode
+            pricing {
+              mode
+              usagePerUnit
+            }
+            promptWriteCacheVariants {
+              variantCode
+              pricing {
+                mode
+                usagePerUnit
+              }
+            }
+          }
+        }
       }
       error
+      fallback
+      fallbackReason
+      codexCatalogVersion {
+        version
+        source
+      }
+      codexCatalogSkippedReason
     }
   }
 `;
@@ -1228,14 +1333,28 @@ const CHANNEL_QUERY_FULL_NODE_SELECTION = `
               disableUntilCron
               disableUntilTimezone
             }
+            scheduledDisable {
+              disableCron
+              disableTimezone
+              reenableMode
+              reenableCron
+              reenableTimezone
+            }
           }
           credentials {
+            isOAuth
             apiKey
             apiKeys
             vertexApiKeys {
               projectID
               apiKey
               region
+            }
+            vertexServiceAccounts {
+              credentialRef
+              projectID
+              region
+              jsonData
             }
             gcp {
               region
@@ -1250,6 +1369,7 @@ const CHANNEL_QUERY_FULL_NODE_SELECTION = `
           tags
           defaultTestModel
           settings {
+        realtime { enabled protocol baseURL path handshakeTimeoutMs clientEventsPerSecond }
             extraModelPrefix
             independentListing
             independentDisplayName
@@ -1271,6 +1391,7 @@ const CHANNEL_QUERY_FULL_NODE_SELECTION = `
             hideOriginalModels
             hideMappedModels
             lowercaseModelId
+            syncModelPrices
             quotaRoutingMode
             bodyOverrideOperations {
               op
@@ -1310,10 +1431,12 @@ const CHANNEL_QUERY_FULL_NODE_SELECTION = `
             transformOptions {
               forceArrayInstructions
               forceArrayInputs
+              forceArrayStop
               replaceDeveloperRoleWithSystem
               reasoningEffortMapping { from to }
             }
             passThroughUserAgent
+            preferResponsesWebSocket
             passThroughBody
             responseTimeout {
               mode
@@ -1363,12 +1486,14 @@ const CHANNEL_QUERY_FULL_NODE_SELECTION = `
             path
             baseURL
             transport
+            handshakeTimeoutMs
           }
           endpoints {
             apiFormat
             path
             baseURL
             transport
+            handshakeTimeoutMs
           }
           disabledAPIKeys {
             key
@@ -1423,7 +1548,9 @@ const CHANNEL_QUERY_LIST_NODE_BASE_SELECTION = `
 
 const CHANNEL_QUERY_ROUTING_STATUS_SELECTION = `
            settings {
+        realtime { enabled protocol baseURL path handshakeTimeoutMs clientEventsPerSecond }
              quotaRoutingMode
+             syncModelPrices
            }
            providerQuotaStatus {
              status
@@ -1443,7 +1570,9 @@ const CHANNEL_QUERY_TAGS_SELECTION = `
 
 const CHANNEL_QUERY_PROXY_SELECTION = `
           settings {
+        realtime { enabled protocol baseURL path handshakeTimeoutMs clientEventsPerSecond }
             quotaRoutingMode
+            syncModelPrices
             proxy {
               type
               url
@@ -1491,12 +1620,14 @@ const CHANNEL_QUERY_ENDPOINTS_SELECTION = `
             path
             baseURL
             transport
+            handshakeTimeoutMs
           }
           endpoints {
             apiFormat
             path
             baseURL
             transport
+            handshakeTimeoutMs
           }
 `;
 
@@ -1924,7 +2055,7 @@ export function useUpdateChannelSettings() {
 
 export interface SaveChannelEndpointsInput {
   channelID: string;
-  endpoints: Array<{ apiFormat: string; path?: string; baseURL?: string; transport?: string }>;
+  endpoints: Array<{ apiFormat: string; path?: string; baseURL?: string; transport?: string; handshakeTimeoutMs?: number | null }>;
 }
 
 export function useSaveChannelEndpoints() {
@@ -2503,14 +2634,35 @@ const SYNC_CHANNEL_MODELS_MUTATION = `
       channelID
       supportedModels
       manualModels
+      fallback
+      codexCatalogVersion {
+        version
+        source
+      }
+      codexCatalogSkippedReason
     }
   }
 `;
+
+const codexCatalogVersionSchema = z.object({
+  version: z.string(),
+  source: z.enum(['channel_version', 'channel_user_agent', 'npm', 'cache', 'builtin']),
+});
+
+export type CodexCatalogVersion = z.infer<typeof codexCatalogVersionSchema>;
+
+const codexCatalogSkippedReasonSchema = z.enum(['no_credentials', 'unsupported_url']);
+export type CodexCatalogSkippedReason = z.infer<typeof codexCatalogSkippedReasonSchema>;
+
+export type ModelCatalogFallbackReason = 'NO_CREDENTIALS' | 'AUTHORIZATION' | 'UNAVAILABLE';
 
 const syncChannelModelsPayloadSchema = z.object({
   channelID: z.string(),
   supportedModels: z.array(z.string()),
   manualModels: z.array(z.string()),
+  fallback: z.boolean(),
+  codexCatalogVersion: codexCatalogVersionSchema.nullable(),
+  codexCatalogSkippedReason: codexCatalogSkippedReasonSchema.nullable(),
 });
 
 export function useSyncChannelModels() {
@@ -2519,18 +2671,36 @@ export function useSyncChannelModels() {
   const { handleError } = useErrorHandler();
 
   return useMutation({
-    mutationFn: async (input: { channelID: string; pattern?: string }) => {
+    mutationFn: async ({ channelID, pattern }: { channelID: string; channelType: string; pattern?: string }) => {
       try {
-        const data = await graphqlRequest<{ syncChannelModels: unknown }>(SYNC_CHANNEL_MODELS_MUTATION, input);
+        const data = await graphqlRequest<{ syncChannelModels: unknown }>(SYNC_CHANNEL_MODELS_MUTATION, { channelID, pattern });
         return syncChannelModelsPayloadSchema.parse(data.syncChannelModels);
       } catch (error) {
         handleError(error, { context: 'Sync Channel Models' });
         throw error;
       }
     },
-    onSuccess: () => {
+    onSuccess: ({ fallback, codexCatalogVersion, codexCatalogSkippedReason }, input) => {
+      if (fallback && input.channelType === 'claudecode') {
+        toast.info(t('channels.messages.claudeCatalogManualSync'));
+        return;
+      }
+      if (codexCatalogSkippedReason) {
+        toast.info(t(`channels.messages.codexCatalogSyncSkipped.${codexCatalogSkippedReason}`));
+        return;
+      }
+      if (fallback) {
+        toast.warning(t('channels.messages.codexCatalogSyncFallback'));
+        return;
+      }
+      const description = codexCatalogVersion
+        ? t('channels.messages.codexCatalogVersion', {
+            version: codexCatalogVersion.version,
+            source: t(`channels.messages.codexCatalogVersionSources.${codexCatalogVersion.source}`),
+          })
+        : undefined;
       queryClient.invalidateQueries({ queryKey: ['channels'] });
-      toast.success(t('channels.messages.syncModelsSuccess'));
+      toast.success(t('channels.messages.syncModelsSuccess'), { description });
     },
   });
 }
@@ -2543,17 +2713,21 @@ export function useFetchModels() {
     mutationFn: async (input: {
       channelType: string;
       baseURL: string;
+      proxy?: ProxyConfig;
       apiKey?: string;
       channelID?: string;
-      proxy?: ProxyConfig;
       projectID?: string;
       region?: string;
     }) => {
       try {
         const data = await graphqlRequest<{
           fetchModels: {
-            models: Array<{ id: string }>;
+            models: Array<{ id: string; pricing?: ModelPrice | null }>;
             error?: string | null;
+            fallback: boolean;
+            fallbackReason: ModelCatalogFallbackReason | null;
+            codexCatalogVersion: CodexCatalogVersion | null;
+            codexCatalogSkippedReason: CodexCatalogSkippedReason | null;
           };
         }>(FETCH_MODELS_QUERY, { input });
         return data.fetchModels;
@@ -2562,10 +2736,10 @@ export function useFetchModels() {
         throw error;
       }
     },
-    onSuccess: (data) => {
+    onSuccess: (data, input) => {
       if (data.error) {
         toast.error(t('common.errors.internalServerError'));
-      } else {
+      } else if (!(data.fallback && (input.channelType === 'codex' || input.channelType === 'claudecode'))) {
         const count = data.models.length;
         if (count > 100) {
           toast.success(t('channels.messages.fetchModelsSuccessLarge', { count }));

@@ -2,7 +2,10 @@ package biz
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -18,6 +21,8 @@ import (
 	"github.com/looplj/axonhub/internal/objects"
 	"github.com/looplj/axonhub/llm/httpclient"
 )
+
+var errCatalogInvalidated = errors.New("catalog invalidated during load")
 
 const (
 	catalogSourceUpstream = "upstream"
@@ -40,19 +45,23 @@ var catalogExtraModelsJSON []byte
 
 // CatalogSnapshot is the catalog payload served to the admin UI.
 type CatalogSnapshot struct {
-	Data      objects.JSONRawMessage `json:"data"`
-	FetchedAt *time.Time             `json:"fetched_at,omitempty"`
-	Source    string                 `json:"source"`
-	Filtered  bool                   `json:"filtered"`
+	Data        objects.JSONRawMessage `json:"data"`
+	FetchedAt   *time.Time             `json:"fetched_at,omitempty"`
+	Source      string                 `json:"source"`
+	Filtered    bool                   `json:"filtered"`
+	upstreamURL string
+	contentHash string
 }
 
 // catalogPayload is a finished JSON payload. Only encoded bytes are retained:
 // the upstream catalog decoded into maps costs ~4x its JSON size and is all
 // pointers the GC has to scan.
 type catalogPayload struct {
-	data      []byte
-	fetchedAt time.Time
-	source    string
+	data        []byte
+	fetchedAt   time.Time
+	source      string
+	upstreamURL string
+	contentHash string
 }
 
 type heldCatalog struct {
@@ -67,12 +76,14 @@ type CatalogService struct {
 	system     *SystemService
 	httpClient *httpclient.HttpClient
 
-	mu         sync.Mutex
-	revision   uint64
-	filtered   heldCatalog
-	unfiltered heldCatalog
-	holdTTL    time.Duration
-	sf         singleflight.Group
+	mu           sync.Mutex
+	filtered     heldCatalog
+	unfiltered   heldCatalog
+	generation   uint64
+	upstreamURL  string // Effective mirror for this cache generation.
+	transportKey string // Settings and resolved proxy identifying this generation.
+	holdTTL      time.Duration
+	sf           singleflight.Group
 }
 
 func NewCatalogService(system *SystemService, httpClient *httpclient.HttpClient) *CatalogService {
@@ -84,12 +95,25 @@ func NewCatalogService(system *SystemService, httpClient *httpclient.HttpClient)
 }
 
 func (s *CatalogService) Snapshot(ctx context.Context, filtered bool) (CatalogSnapshot, error) {
-	payload, err := s.ensure(ctx, filtered)
-	if err != nil {
-		return CatalogSnapshot{}, err
-	}
+	// The public catalog query finishes warming the cache even if its caller leaves.
+	return s.snapshot(context.WithoutCancel(ctx), filtered, false)
+}
 
-	return snapshotFromPayload(payload, filtered), nil
+// A fresh snapshot joins an in-flight fetch but never returns a previously held result.
+func (s *CatalogService) snapshot(ctx context.Context, filtered, fresh bool) (CatalogSnapshot, error) {
+	for {
+		payload, err := s.ensure(ctx, filtered, fresh)
+		if ctx.Err() != nil {
+			return CatalogSnapshot{}, ctx.Err()
+		}
+		if errors.Is(err, errCatalogInvalidated) {
+			continue
+		}
+		if err != nil {
+			return CatalogSnapshot{}, err
+		}
+		return snapshotFromPayload(payload, filtered), nil
+	}
 }
 
 // SetSettings saves the settings and invalidates the snapshots after the write commits.
@@ -114,59 +138,124 @@ func (s *CatalogService) SetSettings(ctx context.Context, settings CatalogSettin
 	return nil
 }
 
-// Invalidate releases both held variants and prevents older fetches from retaining their results.
+// InvalidateAfterCommit keeps a concurrent reader from refilling the cache
+// from the previous URL while a settings update is still uncommitted.
+func (s *CatalogService) InvalidateAfterCommit(ctx context.Context) {
+	runAfterCommit(ctx, func(context.Context) { s.Invalidate() })
+}
+
+// Invalidate releases both held variants so the next request refetches, e.g.
+// after the upstream URL changes.
 func (s *CatalogService) Invalidate() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.revision++
+	s.invalidateLocked()
+}
+
+func (s *CatalogService) invalidateLocked() {
+	s.generation++
 	s.filtered.clear()
 	s.unfiltered.clear()
 }
 
-func (s *CatalogService) ensure(ctx context.Context, filtered bool) (*catalogPayload, error) {
-	held, revision := s.held(filtered)
-	if held != nil {
-		return held, nil
-	}
-
-	key := fmt.Sprintf("catalog-%t-%d", filtered, revision)
-	value, err, _ := s.sf.Do(key, func() (any, error) {
-		if held, _ := s.held(filtered); held != nil {
-			return held, nil
-		}
-
-		data, source, err := s.load(ctx, filtered)
+// Read settings and proxy from one primary transaction so cache generations also
+// track proxy changes made by another instance.
+func (s *CatalogService) currentTransport(ctx context.Context) (CatalogSettings, *httpclient.ProxyConfig, string, error, error) {
+	var settings CatalogSettings
+	var proxy *httpclient.ProxyConfig
+	var proxyErr error
+	err := s.system.RunInTransaction(ctx, func(ctx context.Context) error {
+		stored, err := s.system.CatalogSettings(ctx)
 		if err != nil {
-			return nil, err
+			return err
 		}
-
-		return s.hold(filtered, revision, data, source), nil
+		settings = *stored
+		proxy, proxyErr = s.system.catalogProxyConfig(ctx, settings)
+		return nil
 	})
+	encoded, _ := json.Marshal(struct {
+		Settings CatalogSettings
+		Proxy    *httpclient.ProxyConfig
+	}{settings, proxy})
+	digest := sha256.Sum256(encoded)
+	return settings, proxy, hex.EncodeToString(digest[:]), proxyErr, err
+}
+
+func (s *CatalogService) currentUpstreamURL(ctx context.Context) (string, error) {
+	settings, _, _, _, err := s.currentTransport(ctx)
+	return settings.EffectiveUpstreamURL(), err
+}
+
+func (s *CatalogService) ensure(ctx context.Context, filtered, fresh bool) (*catalogPayload, error) {
+	s.mu.Lock()
+	generation := s.generation
+	s.mu.Unlock()
+
+	settingsCtx, cancel := context.WithTimeout(ctx, catalogFetchTimeout)
+	settings, proxy, transportKey, proxyErr, err := s.currentTransport(settingsCtx)
+	upstreamURL := settings.EffectiveUpstreamURL()
+	cancel()
 	if err != nil {
 		return nil, err
 	}
 
-	payload, ok := value.(*catalogPayload)
-	if !ok || payload == nil {
-		return nil, fmt.Errorf("catalog load returned no payload")
+	s.mu.Lock()
+	if generation != s.generation {
+		s.mu.Unlock()
+		return nil, errCatalogInvalidated
 	}
+	if s.transportKey != transportKey {
+		s.invalidateLocked()
+		s.upstreamURL = upstreamURL
+		s.transportKey = transportKey
+		generation = s.generation
+	}
+	held := s.slot(filtered).payload
+	s.mu.Unlock()
+	if held != nil && !fresh {
+		return held, nil
+	}
+	key := fmt.Sprintf("%t/%d", filtered, generation)
+	result := s.sf.DoChan(key, func() (any, error) {
+		data, source, err := s.load(context.WithoutCancel(ctx), filtered, upstreamURL, proxy, proxyErr)
+		if err != nil {
+			return nil, err
+		}
 
-	return payload, nil
+		payload := s.hold(filtered, data, source, upstreamURL, generation)
+		if payload == nil {
+			return nil, errCatalogInvalidated
+		}
+		return payload, nil
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-result:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		payload, ok := res.Val.(*catalogPayload)
+		if !ok || payload == nil {
+			return nil, fmt.Errorf("catalog load returned no payload")
+		}
+		return payload, nil
+	}
 }
 
 // load fetches the upstream catalog and falls back to the bundled one when the
 // fetch or filtering fails. The fallback is held for the same TTL so an
 // unreachable upstream is not retried on every request.
-func (s *CatalogService) load(ctx context.Context, filtered bool) ([]byte, string, error) {
-	// Callers share this load through singleflight, so one caller going away
-	// must not turn the shared result into a held fallback.
-	ctx = context.WithoutCancel(ctx)
-
+func (s *CatalogService) load(ctx context.Context, filtered bool, upstreamURL string, proxy *httpclient.ProxyConfig, proxyErr error) ([]byte, string, error) {
 	fetchCtx, cancel := context.WithTimeout(ctx, catalogFetchTimeout)
 	defer cancel()
 
-	body, err := s.fetchUpstream(fetchCtx)
+	var body []byte
+	err := proxyErr
+	if err == nil {
+		body, err = s.fetchUpstream(fetchCtx, upstreamURL, proxy)
+	}
 	if err == nil {
 		if !filtered {
 			return body, catalogSourceUpstream, nil
@@ -195,34 +284,25 @@ func (s *CatalogService) load(ctx context.Context, filtered bool) ([]byte, strin
 // fetchUpstream returns the upstream catalog body after checking it is a JSON
 // document with a providers object. The body is served verbatim to the admin
 // UI, so it must be valid JSON.
-func (s *CatalogService) fetchUpstream(ctx context.Context) ([]byte, error) {
+func (s *CatalogService) fetchUpstream(ctx context.Context, upstreamURL string, proxy *httpclient.ProxyConfig) ([]byte, error) {
 	if s.httpClient == nil {
 		return nil, fmt.Errorf("catalog http client is not configured")
 	}
 
-	settings, err := s.system.CatalogSettings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	proxy, err := s.system.catalogProxyConfig(ctx, *settings)
-	if err != nil {
-		return nil, err
-	}
 	client := s.httpClient
 	if proxy != nil {
 		client = client.WithProxy(proxy)
 		defer client.CloseIdleConnections()
 	}
-
 	resp, err := client.Do(ctx, &httpclient.Request{
 		Method: http.MethodGet,
-		URL:    settings.EffectiveUpstreamURL(),
+		URL:    upstreamURL,
 		Headers: http.Header{
 			"Accept": []string{"application/json"},
 		},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("fetch catalog (%s proxy mode): %w", settings.ProxyMode, err)
+		return nil, fmt.Errorf("fetch catalog: %w", err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
@@ -287,10 +367,12 @@ func snapshotFromPayload(payload *catalogPayload, filtered bool) CatalogSnapshot
 	}
 
 	return CatalogSnapshot{
-		Data:      objects.JSONRawMessage(payload.data),
-		FetchedAt: &fetchedAt,
-		Source:    source,
-		Filtered:  filtered,
+		Data:        objects.JSONRawMessage(payload.data),
+		FetchedAt:   &fetchedAt,
+		Source:      source,
+		Filtered:    filtered,
+		upstreamURL: payload.upstreamURL,
+		contentHash: payload.contentHash,
 	}
 }
 
@@ -302,27 +384,24 @@ func (s *CatalogService) slot(filtered bool) *heldCatalog {
 	return &s.unfiltered
 }
 
-func (s *CatalogService) held(filtered bool) (*catalogPayload, uint64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.slot(filtered).payload, s.revision
-}
-
-// hold keeps the payload until its TTL expires or the settings are invalidated.
-func (s *CatalogService) hold(filtered bool, revision uint64, data []byte, source string) *catalogPayload {
+// hold keeps the payload for holdTTL, then releases it.
+func (s *CatalogService) hold(filtered bool, data []byte, source, upstreamURL string, generation uint64) *catalogPayload {
+	digest := sha256.Sum256(data)
 	payload := &catalogPayload{
-		data:      data,
-		fetchedAt: time.Now().UTC(),
-		source:    source,
+		data:        data,
+		fetchedAt:   time.Now().UTC(),
+		source:      source,
+		upstreamURL: upstreamURL,
+		contentHash: hex.EncodeToString(digest[:]),
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if revision != s.revision {
-		return payload
-	}
 
+	// A fetch started before a mirror change may finish after its replacement.
+	if s.generation != generation {
+		return nil
+	}
 	slot := s.slot(filtered)
 	slot.clear()
 	slot.payload = payload

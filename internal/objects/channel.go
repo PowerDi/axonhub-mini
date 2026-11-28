@@ -19,10 +19,11 @@ import (
 // Within a single channel, api_format must be unique after legacy normalization.
 // Responses uses distinct HTTP/WS formats; Transport remains a legacy read/input field.
 type ChannelEndpoint struct {
-	APIFormat string `json:"api_format"`
-	Path      string `json:"path,omitempty"`
-	BaseURL   string `json:"base_url,omitempty"`
-	Transport string `json:"transport,omitempty"`
+	APIFormat          string `json:"api_format"`
+	Path               string `json:"path,omitempty"`
+	BaseURL            string `json:"base_url,omitempty"`
+	Transport          string `json:"transport,omitempty"`
+	HandshakeTimeoutMs *int64 `json:"handshake_timeout_ms,omitempty"`
 }
 
 const (
@@ -173,6 +174,12 @@ type TransformOptions struct {
 	// ForceArrayInputs forces the channel to accept array format for inputs.
 	ForceArrayInputs bool `json:"forceArrayInputs"`
 
+	// ForceArrayStop forces the outbound stop field to always be an array.
+	// OpenAI allows both "stop": "x" and "stop": ["x"], but some strict
+	// OpenAI-compatible upstreams only accept the array form and reject a
+	// plain string with HTTP 400.
+	ForceArrayStop bool `json:"forceArrayStop"`
+
 	// ReplaceDeveloperRoleWithSystem replaces developer role with system in messages for Bailian compatibility.
 	ReplaceDeveloperRoleWithSystem bool `json:"replaceDeveloperRoleWithSystem"`
 
@@ -215,6 +222,9 @@ func (m ModelProtocol) IsEnabled() bool {
 
 type ChannelSettings struct {
 	ModelProtocols []ModelProtocol `json:"modelProtocols,omitempty"`
+	// Realtime owns the provider's persistent realtime protocol independently
+	// from the generic, user-editable endpoint list.
+	Realtime *ChannelRealtimeConfig `json:"realtime,omitempty"`
 	// ExtraModelPrefix sets the channel accept the model with the extra prefix.
 	// e.g. a channel
 	// supported_modles is ["deepseek-chat", "deepseek-reasoner"]
@@ -291,6 +301,12 @@ type ChannelSettings struct {
 
 	// TransformOptions configures the transform options for the channel.
 	TransformOptions TransformOptions `json:"transformOptions"`
+
+	// SyncModelPrices opts into overwriting saved channel prices, including manual edits, with endpoint prices for every listed model.
+	SyncModelPrices bool `json:"syncModelPrices,omitempty"`
+
+	// PreferResponsesWebSocket prefers a WebSocket endpoint when routing would otherwise choose Responses HTTP.
+	PreferResponsesWebSocket bool `json:"preferResponsesWebSocket,omitempty"`
 
 	// PassThroughUserAgent controls whether to pass through the original User-Agent header to upstream AI providers.
 	// When set to nil, it inherits from the global system setting.
@@ -711,6 +727,9 @@ type ChannelCredentials struct {
 	// The project and region must remain paired with the API key when keys rotate.
 	VertexAPIKeys []VertexAPIKey `json:"vertexApiKeys,omitempty"`
 
+	// VertexServiceAccounts shares Vertex credential selection with API keys.
+	VertexServiceAccounts []GCPCredential `json:"vertexServiceAccounts,omitempty"`
+
 	// ManagementAPIKey is an optional provider management/console API key used only
 	// for server-side quota checks (e.g. ZenMux). It is never attached to inference
 	// requests and never exposed to clients beyond credential write APIs.
@@ -765,13 +784,9 @@ func (c *ChannelCredentials) GetAllAPIKeys() []string {
 const OAuthCredentialRef = "__oauth__"
 
 // GetAllCredentialRefs returns the identities of every credential the channel
-// can be disabled on. Key-based channels are identified by the API keys
-// themselves; an OAuth channel is represented by the single OAuthCredentialRef
-// so that auto-disable and scheduled recovery treat it as a one-key channel.
-//
-// This is deliberately separate from GetAllAPIKeys: the sentinel must never
-// reach outbound requests, credential management UI, the channel tester or
-// backups, all of which consume GetAllAPIKeys.
+// can be disabled on. API keys retain their original identities; service
+// accounts use stable signing-key references and OAuth uses its fixed sentinel.
+// References identify selections and must never be sent as authentication.
 func (c *ChannelCredentials) GetAllCredentialRefs() []string {
 	if c == nil {
 		return nil
@@ -781,7 +796,14 @@ func (c *ChannelCredentials) GetAllCredentialRefs() []string {
 		return []string{OAuthCredentialRef}
 	}
 
-	return c.GetAllAPIKeys()
+	refs := c.GetAllAPIKeys()
+	for _, credential := range c.VertexServiceAccounts {
+		if ref := credential.CredentialRef(); ref != "" {
+			refs = append(refs, ref)
+		}
+	}
+
+	return refs
 }
 
 // GetEnabledCredentialRefs returns the credential refs that are not disabled.
@@ -997,6 +1019,32 @@ type ChannelPolicies struct {
 	// evaluated before the global retry policy when the mode is custom, and the
 	// first match owns the failure. Unmatched custom failures fall back to global.
 	APIKeyAutoDisableRules []APIKeyAutoDisableRule `json:"apiKeyAutoDisableRules,omitempty"`
+
+	// ScheduledDisable is an operator-configured wall-clock off/on schedule.
+	// Independent of APIKeyAutoDisableRules: a disabled channel is never
+	// evaluated for failure rules, so the two mechanisms do not interact.
+	ScheduledDisable *ChannelScheduledDisable `json:"scheduledDisable,omitempty"`
+}
+
+// ChannelScheduledDisable configures a wall-clock schedule that disables the
+// channel on disableCron and, when a re-enable is configured, re-enables it.
+// Empty timezone means UTC. The disable cron is the only required field:
+// without a re-enable the channel stays disabled until an operator re-enables
+// it.
+//
+// ReenableMode selects the re-enable behavior:
+//   - "" (default): no automatic re-enable.
+//   - "cron": re-enable at the first ReenableCron occurrence after the disable.
+//   - "opposite": re-enable one hour after the last consecutive matching
+//     minute of DisableCron — i.e. when the schedule's off window ends. A cron
+//     that matches every minute has no off window, so the channel stays
+//     disabled. Re-enableCron/ReenableTimezone are ignored in this mode.
+type ChannelScheduledDisable struct {
+	DisableCron      string `json:"disableCron"`
+	DisableTimezone  string `json:"disableTimezone,omitempty"`
+	ReenableMode     string `json:"reenableMode,omitempty"`
+	ReenableCron     string `json:"reenableCron,omitempty"`
+	ReenableTimezone string `json:"reenableTimezone,omitempty"`
 }
 
 // EffectiveAutoDisableMode returns the mode used at evaluation time.

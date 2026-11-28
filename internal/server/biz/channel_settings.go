@@ -54,6 +54,9 @@ type UpdateChannelSettingsInput struct {
 	ReasoningFilter             *bool                                   `json:"reasoningFilter"`
 	MaxSingleChannelRetries     *int                                    `json:"maxSingleChannelRetries"`
 	ResponseTimeout             *objects.ChannelResponseTimeoutSettings `json:"responseTimeout"`
+	Realtime                    *objects.ChannelRealtimeConfig          `json:"realtime"`
+	SyncModelPrices             *bool                                   `json:"syncModelPrices"`
+	PreferResponsesWebSocket    *bool                                   `json:"preferResponsesWebSocket"`
 }
 
 // Apply returns the settings that result from applying the patch to base.
@@ -67,6 +70,9 @@ func (i *UpdateChannelSettingsInput) Apply(base *objects.ChannelSettings) object
 
 	if i == nil {
 		return merged
+	}
+	if i.Realtime != nil {
+		merged.Realtime = i.Realtime
 	}
 
 	if i.ExtraModelPrefix != nil {
@@ -107,6 +113,12 @@ func (i *UpdateChannelSettingsInput) Apply(base *objects.ChannelSettings) object
 	}
 	if i.PassThroughUserAgent != nil {
 		merged.PassThroughUserAgent = i.PassThroughUserAgent
+	}
+	if i.SyncModelPrices != nil {
+		merged.SyncModelPrices = *i.SyncModelPrices
+	}
+	if i.PreferResponsesWebSocket != nil {
+		merged.PreferResponsesWebSocket = *i.PreferResponsesWebSocket
 	}
 	if i.PassThroughBody != nil {
 		merged.PassThroughBody = i.PassThroughBody

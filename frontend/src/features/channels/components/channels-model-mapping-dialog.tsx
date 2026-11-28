@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Form, FormControl, FormField, FormItem } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { TagsAutocompleteInput } from '@/components/ui/tags-autocomplete-input';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useUpdateChannel } from '../data/channels';
@@ -33,6 +34,7 @@ interface Props {
 const createModelMappingFormSchema = (supportedModels: string[], prefixRequiredMessage: string) =>
   z.object({
     extraModelPrefix: z.string().optional(),
+    syncModelPrices: z.boolean().optional(),
     independentListing: z.boolean().optional(),
     independentDisplayName: z.string().optional(),
     modelMappings: z
@@ -116,6 +118,7 @@ export function ChannelsModelMappingDialog({ open, onOpenChange, currentRow }: P
     resolver: zodResolver(modelMappingFormSchema),
     defaultValues: {
       extraModelPrefix: currentRow.settings?.extraModelPrefix || '',
+      syncModelPrices: currentRow.settings?.syncModelPrices ?? false,
       independentListing: currentRow.settings?.independentListing ?? false,
       independentDisplayName: currentRow.settings?.independentDisplayName ?? '',
       modelMappings: currentRow.settings?.modelMappings || [],
@@ -230,6 +233,7 @@ export function ChannelsModelMappingDialog({ open, onOpenChange, currentRow }: P
     setNewMapping({ from: '', to: '' });
     form.reset({
       extraModelPrefix: nextExtraModelPrefix,
+      syncModelPrices: currentRow.settings?.syncModelPrices ?? false,
       independentListing: currentRow.settings?.independentListing ?? false,
       independentDisplayName: currentRow.settings?.independentDisplayName ?? '',
       modelMappings: nextMappings,
@@ -315,6 +319,7 @@ export function ChannelsModelMappingDialog({ open, onOpenChange, currentRow }: P
     try {
       const modelNameSettings = {
         extraModelPrefix: values.extraModelPrefix,
+        syncModelPrices: values.syncModelPrices,
         independentListing: values.independentListing ?? false,
         independentDisplayName: values.independentDisplayName?.trim() ?? '',
         modelMappings: values.modelMappings,
@@ -385,6 +390,22 @@ export function ChannelsModelMappingDialog({ open, onOpenChange, currentRow }: P
             <form onSubmit={form.handleSubmit(onSubmit)} className='flex min-h-0 flex-1 flex-col overflow-hidden'>
               <div className='grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] gap-4 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] sm:grid-rows-1'>
               <div className='min-h-0 space-y-6 overflow-y-auto pr-2' data-testid='model-alias-settings-scroll'>
+              <Card>
+                    <CardHeader>
+                      <CardTitle className='text-lg'>{t('channels.dialogs.settings.syncModelPrices.title')}</CardTitle>
+                      <CardDescription>{t('channels.dialogs.settings.syncModelPrices.description')}</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <div className='flex items-center justify-end'>
+                        <Switch
+                          id='syncModelPrices'
+                          aria-label={t('channels.dialogs.settings.syncModelPrices.title')}
+                          checked={form.watch('syncModelPrices') ?? false}
+                          onCheckedChange={(checked) => form.setValue('syncModelPrices', checked)}
+                        />
+                      </div>
+                    </CardContent>
+                  </Card>
               <Card>
                 <CardHeader>
                   <CardTitle className='text-lg'>{t('channels.dialogs.settings.modelMapping.hideOriginalModels.label')}</CardTitle>

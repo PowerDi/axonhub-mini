@@ -14,6 +14,10 @@ This file provides guidance to AI coding assistants when working with code in th
 6. Before editing code, first perform read-only investigation, then propose changes numbered `T0` through `TN` by file, not by execution step. Each entry must identify the concrete file path, the affected module/function, and a brief change description. Group all changes to the same file into one entry. Wait for the user's explicit confirmation before implementing the changes; read-only investigation does not require prior confirmation.
 7. Refining implementation details within approved files and scope does not require renewed confirmation. If additional files or changes beyond the approved scope are needed, explain why, update the proposal, and obtain confirmation before proceeding with those changes.
 
+## 本地项目背景
+
+涉及本机部署或提交分支时，若存在 `.agents/local/project-context.md`，先读取该文件。该目录仅供本地参考，里面的路径和命令不应复制到提交、PR 或公开文档。
+
 ## 文件头
 
 新增 Go、TypeScript、TSX 源文件时，在 `package` 子句或 `import` 之前写文件头。Go 文件已有 package 文档注释时，文件头放在文档注释之前，不要替换它。

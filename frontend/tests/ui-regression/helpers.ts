@@ -8,6 +8,7 @@ export async function openFixture(page: Page, scenario: string) {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const snapshot = structuredClone(channelForScenario(scenario));
+  let task = { key: 'quota', cron: '0 8 * * *', timezone: 'UTC', paused: false, overridden: false, nextRunAt: null, runs: [] as Array<{ id: number; startedAt: string; finishedAt: string; status: string; scheduledAt: null }> };
   await page.route('**/admin/graphql', async (route) => {
     const payload = route.request().postDataJSON() as Operation;
     // Channel operations include a fragment before the operation definition.
@@ -15,6 +16,12 @@ export async function openFixture(page: Page, scenario: string) {
     operations.push({ ...op, projectHeader: route.request().headers()['x-project-id'] });
     let data: Record<string, unknown>;
     switch (op.operationName) {
+      case 'PluginTasks': data = { pluginTasks: [task] }; break;
+      case 'RunPluginTask': {
+        const run = { id: 1, startedAt: '2026-11-28T12:00:00Z', finishedAt: '2026-11-28T12:00:01Z', status: 'succeeded', scheduledAt: null };
+        task = { ...task, runs: [run] }; data = { runPluginTask: run }; break;
+      }
+      case 'UpdatePluginTask': task = { ...task, ...op.variables }; data = { updatePluginTask: task }; break;
       case 'SystemGeneralSettings': data = { systemGeneralSettings: { currencyCode: 'USD', timezone: 'UTC' } }; break;
       case 'PluginUIEntries': data = { pluginUIEntries: {
         pages: [{ pluginID: 'example.fixture', key: 'notes', entry: 'ui/notes.html', title: 'Fixture plugin page' }],
@@ -56,6 +63,6 @@ export async function openFixture(page: Page, scenario: string) {
   });
   await page.goto(`/tests/ui-regression/index.html?case=${scenario}`);
   await expect(page.getByTestId('harness-ready')).toBeVisible();
-  if (scenario !== 'schemas' && scenario !== 'analytics' && scenario !== 'channels-table' && scenario !== 'native-ui') await expect(page.getByRole('dialog')).toBeVisible();
+  if (scenario !== 'schemas' && scenario !== 'analytics' && scenario !== 'channels-table' && scenario !== 'native-ui' && !scenario.startsWith('plugin-tasks')) await expect(page.getByRole('dialog')).toBeVisible();
   return { operations, errors };
 }

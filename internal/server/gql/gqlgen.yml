@@ -73,6 +73,25 @@ converters:
 
 # This section declares type mapping between the GraphQL and Go type systems.
 models:
+  ModelCatalogFallbackReason:
+    model: github.com/looplj/axonhub/internal/server/biz.ModelCatalogFallbackReason
+  ReferencePriceField:
+    model: github.com/looplj/axonhub/internal/server/biz.ReferencePriceField
+  CatalogImportStatus:
+    model: github.com/looplj/axonhub/internal/server/biz.CatalogImportStatus
+  CatalogPriceAction:
+    model: github.com/looplj/axonhub/internal/server/biz.CatalogPriceAction
+  CatalogImportMemberInput:
+    model: github.com/looplj/axonhub/internal/server/biz.CatalogImportMember
+  CodexCatalogVersion:
+    model:
+      - github.com/looplj/axonhub/internal/server/biz.CodexCatalogVersion
+  ChannelRealtimeConfig:
+    model:
+      - github.com/looplj/axonhub/internal/objects.ChannelRealtimeConfig
+  ChannelRealtimeConfigInput:
+    model:
+      - github.com/looplj/axonhub/internal/objects.ChannelRealtimeConfig
   ClaudeCodeSafeguardsSettings:
     model: github.com/looplj/axonhub/internal/server/biz.ClaudeCodeSafeguardsSettings
   ClaudeCodeSafeguardsConfig:
@@ -168,6 +187,12 @@ models:
   APIKeyAutoDisableMode:
     model:
       - github.com/looplj/axonhub/internal/objects.APIKeyAutoDisableMode
+  ChannelScheduledDisable:
+    model:
+      - github.com/looplj/axonhub/internal/objects.ChannelScheduledDisable
+  ChannelScheduledDisableInput:
+    model:
+      - github.com/looplj/axonhub/internal/objects.ChannelScheduledDisable
   ChannelSettings:
     model:
       - github.com/looplj/axonhub/internal/objects.ChannelSettings
@@ -880,6 +905,15 @@ models:
   PluginUIPage:
     model:
       - github.com/looplj/axonhub/internal/server/plugin.UIPage
+  PluginUIBadge:
+    model:
+      - github.com/looplj/axonhub/internal/server/plugin.UIBadge
+  PluginUIBadgeTone:
+    model:
+      - github.com/looplj/axonhub/internal/server/plugin.UIBadgeTone
+  ModelCatalogOffersPage:
+    model:
+      - github.com/looplj/axonhub/internal/server/biz.ModelCatalogOffersPage
   PluginUIAction:
     model:
       - github.com/looplj/axonhub/internal/server/plugin.UIAction

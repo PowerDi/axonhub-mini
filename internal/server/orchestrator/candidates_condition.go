@@ -73,7 +73,7 @@ func filterResolvedCandidatesForRequest(
 func populateAPIFormat(ctx context.Context, candidates []*ChannelModelsCandidate, req *llm.Request) []*ChannelModelsCandidate {
 	filtered := make([]*ChannelModelsCandidate, 0, len(candidates))
 	for _, c := range candidates {
-		if c == nil || c.Channel == nil {
+		if c == nil || c.Channel == nil || (req.RequestType != llm.RequestTypeRealtime && c.Channel.RealtimeOnly()) {
 			continue
 		}
 
@@ -102,7 +102,7 @@ func populateAPIFormat(ctx context.Context, candidates []*ChannelModelsCandidate
 		} else {
 			c.modelAPIFormats = nil
 			endpoints, forced := applyForcedAPIFormatsForRequest(ctx, c.Channel, c.Models, req.Model, req.RequestType, endpoints)
-			c.APIFormat = selectEndpointAPIFormat(endpoints, req, forced)
+			c.APIFormat = selectEndpointAPIFormat(ctx, c.Channel, endpoints, req, forced)
 		}
 		if requiresExplicitEndpoint(req.RequestType) && c.APIFormat == "" {
 			continue

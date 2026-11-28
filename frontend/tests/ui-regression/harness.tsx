@@ -1,3 +1,5 @@
+import { PluginTasks } from '@/features/plugins/components/plugin-tasks';
+import type { Plugin } from '@/features/plugins/data/plugins';
 import { AuthenticatedLayout } from '@/authenticated-layout';
 import { FontProvider } from '@/context/font-context';
 import { ChannelsModelMappingDialog } from '@/features/channels/components/channels-model-mapping-dialog';
@@ -75,6 +77,11 @@ function NativeUIFixture() {
   </AuthenticatedLayout>;
 }
 
+const taskPlugin: Plugin = {
+ id: 'gid://axonhub/Plugin/77', pluginID: 'fixture.tasks', name: 'Fixture tasks', version: '1.0.0', description: '', enabled: true, priority: 0, builtin: false,
+ grantedPermissions: [], manifestPermissions: [], grantedNetwork: [], manifestNetwork: [], manifestHooks: { request: null, attempt: null }, configFields: [], config: {}, runtimeStatus: 'ready', runtimeError: '',
+};
+
 function Harness() {
   const [open, setOpen] = useState(true);
   const [submitted, setSubmitted] = useState<unknown>(null);
@@ -91,6 +98,8 @@ function Harness() {
     {scenario === 'profiles' && <ApiKeyProfilesDialog open={open} onOpenChange={setOpen} initialData={{ activeProfile: profile.name, profiles: [apiKeyProfileSchema.parse(profile)] }} onSubmit={(value) => { setSubmitted(value); setOpen(false); }} />}
     {scenario === 'template' && <ApiKeyCreateTemplateDialog open={open} onOpenChange={setOpen} />}
     {scenario === 'native-ui' && <NativeUIFixture />}
+    {scenario === 'plugin-tasks' && <PluginTasks plugin={taskPlugin} canManage />}
+    {scenario === 'plugin-tasks-readonly' && <PluginTasks plugin={taskPlugin} canManage={false} />}
     {scenario === 'channels-table' && <ChannelTableFixture />}
     {scenario === 'schemas' && <output data-testid='schema-regression'>{JSON.stringify(schemaResults)}</output>}
     {scenario === 'analytics' && <div className='p-6 space-y-6'>

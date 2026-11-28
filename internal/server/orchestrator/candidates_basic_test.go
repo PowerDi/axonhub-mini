@@ -443,3 +443,15 @@ func TestDefaultSelector_DisabledIndependentOwnerCannotFallBack(t *testing.T) {
 	_, err = selector.Select(ctx, &llm.Request{Model: "pool/m"})
 	require.ErrorIs(t, err, biz.ErrInvalidModel)
 }
+
+func TestSpecifiedChannelSelectorRejectsTranslationModelOnOrdinaryEndpoint(t *testing.T) {
+	ctx, client := setupTest(t)
+	row := client.Channel.Create().SetType(channel.TypeOpenai).SetName("translation-boundary").
+		SetBaseURL("https://api.openai.com/v1").SetCredentials(objects.ChannelCredentials{APIKey: "synthetic"}).
+		SetSupportedModels([]string{"gpt-realtime-translate"}).SetDefaultTestModel("gpt-realtime-translate").SaveX(ctx)
+	selector := NewSpecifiedChannelSelector(newTestChannelServiceForChannels(client), objects.GUID{ID: row.ID})
+	selector.APIFormat = llm.APIFormatOpenAIChatCompletion.String()
+	candidates, err := selector.Select(ctx, &llm.Request{Model: "gpt-realtime-translate", RequestType: llm.RequestTypeChat, APIFormat: llm.APIFormatOpenAIChatCompletion})
+	require.NoError(t, err)
+	require.Empty(t, candidates, "explicit protocol testing must retain upstream model capability boundaries")
+}
