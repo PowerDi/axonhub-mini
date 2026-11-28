@@ -624,3 +624,18 @@ test("page errors are reported for the current session without a token", async (
   await assert.rejects(env.window.axonhub.graphql('fragment F on Query { a } query A { ...F } query B { b }'),
     (error) => error.code === "INVALID_ARGUMENT");
  });
+
+test("page tasks validate input, use a longer timeout, and never retry", async () => {
+  const env = setup(); await handshake(env);
+  await assert.rejects(env.window.axonhub.runTask("../reset", {}), { code: "INVALID_ARGUMENT" });
+  await assert.rejects(env.window.axonhub.runTask("sync", []), { code: "INVALID_ARGUMENT" });
+  const pending = env.window.axonhub.runTask("sync", { action: "reset", accountId: 7 });
+  const call = calls(env).at(-1).data;
+  assert.equal(call.method, "runTask");
+  assert.deepEqual(json(call.params), { key: "sync", input: { action: "reset", accountId: 7 } });
+  let settled = false; pending.then(() => { settled = true; }, () => { settled = true; });
+  env.advance(15000); await Promise.resolve(); assert.equal(settled, false);
+  const rejection = assert.rejects(pending, { code: "TIMEOUT" });
+  env.advance(135000); await rejection;
+  assert.equal(calls(env).length, 1);
+});

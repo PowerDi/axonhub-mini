@@ -13,6 +13,10 @@
 - [`examples/temperature-cap/`](examples/temperature-cap/README.md)：可安装的请求钩子示例，按配置写入 `temperature`。
 - [`examples/model-catalog-check/`](examples/model-catalog-check/README.md)：定时检查模型目录，用顶部角标显示待复核数量。
 
+## AxonHub mini 插件
+
+- [`community/sub2api-quota/`](community/sub2api-quota/README.md)：查询 Sub2API 上游账号的 5h / 7day 额度，支持 Owner 手动重置。需同时部署 mini 的页面任务和 HTTP IP:端口扩展，并按实际网关地址生成安装包。
+
 ## 打包示例
 
 在仓库根目录执行：

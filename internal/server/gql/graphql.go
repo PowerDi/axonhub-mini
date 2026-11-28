@@ -88,9 +88,10 @@ type Dependencies struct {
 }
 
 type GraphqlHandler struct {
-	Graphql       http.Handler
-	PluginGraphql http.Handler
-	PluginFetch   http.Handler
+	Graphql          http.Handler
+	PluginGraphql    http.Handler
+	PluginFetch      http.Handler
+	PluginTaskAction http.Handler
 
 	executable graphql.ExecutableSchema
 }
@@ -146,10 +147,11 @@ func NewGraphqlHandlers(deps Dependencies) *GraphqlHandler {
 	}
 
 	return &GraphqlHandler{
-		Graphql:       withEndpointHTTPStatus(gqlSrv),
-		PluginGraphql: newPluginGraphqlHandler(schema, deps.Ent, deps.PluginManager),
-		PluginFetch:   newPluginFetchHandler(deps.PluginManager),
-		executable:    schema,
+		Graphql:          withEndpointHTTPStatus(gqlSrv),
+		PluginGraphql:    newPluginGraphqlHandler(schema, deps.Ent, deps.PluginManager),
+		PluginFetch:      newPluginFetchHandler(deps.PluginManager),
+		PluginTaskAction: newPluginTaskActionHandler(deps.PluginManager),
+		executable:       schema,
 	}
 }
 

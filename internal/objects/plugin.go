@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"net"
 	"net/url"
 	"path"
 	"regexp"
@@ -154,7 +155,7 @@ type PluginServerMiddleware struct {
 }
 
 // PluginNetworkRule is one manifest.network entry.
-// Exact is the declared https URL. Regex is the declared regexp source.
+// Exact is the declared HTTPS or explicit HTTP IP:port URL. Regex is the declared regexp source.
 // Exactly one of them is set. The grant token is Exact, or Regex when Exact is empty.
 type PluginNetworkRule struct {
 	Exact string
@@ -387,14 +388,27 @@ func (r PluginNetworkRule) validate() error {
 
 func validateExactNetworkURL(raw string) error {
 	if raw == "" || strings.ContainsAny(raw, " \t\r\n?#") {
-		return errors.New("exact rule must be an https URL with a path and without userinfo, query, or fragment")
+		return errors.New("exact rule must be an https URL or http IP:port URL with a path and without userinfo, query, or fragment")
 	}
 	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.Path == "" ||
+	if err != nil || !PluginNetworkSchemeAllowed(parsed) || parsed.Host == "" || parsed.Path == "" ||
 		parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.Opaque != "" {
-		return errors.New("exact rule must be an https URL with a path and without userinfo, query, or fragment")
+		return errors.New("exact rule must be an https URL or http IP:port URL with a path and without userinfo, query, or fragment")
 	}
 	return nil
+}
+
+// PluginNetworkSchemeAllowed keeps plaintext outbound access limited to an
+// explicitly addressed gateway. Hostname-based HTTP and implicit ports are rejected.
+func PluginNetworkSchemeAllowed(u *url.URL) bool {
+	if u == nil {
+		return false
+	}
+	if u.Scheme == "https" {
+		return true
+	}
+	port, err := strconv.Atoi(u.Port())
+	return u.Scheme == "http" && net.ParseIP(u.Hostname()) != nil && err == nil && port > 0 && port <= 65535
 }
 
 func validateNetworkRegex(source string) error {

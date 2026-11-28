@@ -559,7 +559,7 @@
         }
         pending.delete(id);
         reject(bridgeError("TIMEOUT"));
-      }, CALL_TIMEOUT_MS);
+      }, method === "runTask" ? 135000 : CALL_TIMEOUT_MS);
       pending.set(id, { resolve: resolve, reject: reject, timer: timer });
       post({
         protocol: PROTOCOL,
@@ -713,6 +713,14 @@
     return call("toast", { message: message, kind: kind });
   }
 
+  function runTask(key, input) {
+    var value = input === undefined ? {} : input;
+    if (typeof key !== "string" || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(key) || !isPlainObject(value) || !isJSONValue(value)) {
+      return Promise.reject(bridgeError("INVALID_ARGUMENT"));
+    }
+    return call("runTask", { key: key, input: cloneJSON(value) });
+  }
+
   function isFetchMethod(method) {
     return method === "GET" || method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
   }
@@ -769,7 +777,8 @@
     tables: Object.freeze({ open: openTable }),
     navigate: navigate,
     toast: toast,
-    fetch: fetch
+    fetch: fetch,
+    runTask: runTask
   };
   window.__axonhubDispose = dispose;
 })();

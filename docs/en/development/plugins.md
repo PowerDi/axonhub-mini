@@ -739,3 +739,26 @@ Authors run into these limits first:
 - An `onEvent`, `onRequest`, or `onAttempt` call times out after 10 seconds, including an awaited `ctx.fetch`.
 - A script error fails open. The previous request is kept and the HTTP status stays unchanged. The event delivery is dropped.
 - When an LLM request or attempt hook cannot borrow a VM, the request returns 429 `plugin_overloaded` and is not sent upstream. Server middleware uses the shared stage budget described above.
+
+
+## AxonHub mini: manual page tasks and HTTP gateways
+
+This fork adds `await axonhub.runTask(key, input = {})`, returning `{ id, status }`.
+Only a directly authenticated Owner can call it. The task must be declared by the current
+plugin; pages cannot select another plugin or installation. `onTask(ctx, run)` receives
+`run.input` (a JSON object up to 16 KiB) and `run.trigger === "manual"`. Calls reuse task
+history and cross-instance leases without inheriting the caller's privileges. Page actions
+have a 120-second budget and a 150-second lease. Scheduled tasks and existing GraphQL
+manual runs retain their 30-second budget. Closing a page does not cancel a confirmed
+action; disabling the plugin still does. `init.canRunTasks` controls UI affordances;
+the server independently checks permissions. Plugins must persist operation identifiers
+for side effects and avoid retries with uncertain outcomes. Inputs are not stored in task
+history or merged into plugin configuration.
+
+`network` additionally accepts exact `http://IP:port/path` grants. HTTP regex grants must
+start with `^http://`, an escaped fixed IP, an explicit port, and `/`, without a wildcard
+host; for example `^http://192\.168\.1\.20:8080/api/accounts/[0-9]+$`. Requests must still
+match granted rules and redirects remain prohibited. HTTPS behavior is unchanged.
+These are mini extensions; `pluginApiVersion: 1` alone does not imply support elsewhere.
+
+See the [Sub2API quota plugin](../../../plugins/community/sub2api-quota/README.md).

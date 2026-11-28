@@ -1,3 +1,13 @@
+// 职责: 按插件网络授权代发出站请求，过滤头部并限制响应大小。
+// 关联文件:
+//
+//	internal/objects/plugin.go
+//	internal/server/plugin/hostapi.go
+//	internal/server/gql/plugin_fetch.go
+//
+// 注意事项:
+//
+//	HTTP 只允许显式 IP 和端口；正则授权必须固定该地址，且禁止跟随重定向。
 package plugin
 
 import (
@@ -15,6 +25,7 @@ import (
 	"github.com/MoeForge/moejs/engine"
 
 	"github.com/looplj/axonhub/internal/log"
+	"github.com/looplj/axonhub/internal/objects"
 )
 
 const (
@@ -62,7 +73,7 @@ func (m *Manager) SetOutboundTransport(transport http.RoundTripper) {
 	m.outboundTransport = transport
 }
 
-// Fetch sends one HTTPS request when rawURL matches granted.
+// Fetch sends one authorized HTTPS or explicit HTTP IP:port request.
 // granted is the plugin generation's granted_network snapshot.
 // The caller context supplies the deadline and cancellation.
 func (m *Manager) Fetch(ctx context.Context, granted []string, req FetchRequest) (FetchResult, error) {
@@ -97,7 +108,7 @@ func fetchOutbound(ctx context.Context, granted []string, req FetchRequest, clie
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		return FetchResult{}, &FetchError{Code: hostInvalidArgument, Message: "url must be an absolute URL"}
 	}
-	if !strings.EqualFold(parsed.Scheme, "https") || parsed.User != nil {
+	if !objects.PluginNetworkSchemeAllowed(parsed) || parsed.User != nil {
 		return FetchResult{}, &FetchError{Code: hostPermissionDenied, Message: "outbound target is not granted"}
 	}
 	if !networkAllows(req.URL, parsed, granted) {
@@ -182,6 +193,11 @@ func networkAllows(raw string, parsed *url.URL, granted []string) bool {
 	stripped := stripQueryFragment(raw)
 	for _, rule := range granted {
 		if isRegexGrant(rule) {
+			// Plain HTTP grants must pin this literal IP and explicit port. A
+			// regex may vary the endpoint path, but never the gateway authority.
+			if parsed.Scheme == "http" && !strings.HasPrefix(rule, "^"+regexp.QuoteMeta("http://"+parsed.Host)+"/") {
+				continue
+			}
 			// Anchor the entire expression, including every alternation branch.
 			// Absolute anchors remain effective when the rule enables multiline mode.
 			compiled, err := regexp.Compile(`\A(?:` + rule + `)\z`)
@@ -213,7 +229,7 @@ func stripQueryFragment(raw string) string {
 
 func exactNetworkMatch(req *url.URL, rule string) bool {
 	ruleURL, err := url.Parse(rule)
-	if err != nil || !strings.EqualFold(ruleURL.Scheme, "https") || ruleURL.Host == "" {
+	if err != nil || !objects.PluginNetworkSchemeAllowed(ruleURL) || ruleURL.Host == "" {
 		return false
 	}
 	if !strings.EqualFold(ruleURL.Scheme, req.Scheme) {

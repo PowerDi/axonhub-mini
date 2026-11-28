@@ -713,6 +713,12 @@ func TestManifestNetwork(t *testing.T) {
 	require.NoError(t, json.Unmarshal(encoded, &again))
 	require.Equal(t, manifest.Network, again)
 
+	for _, target := range []string{"http://127.0.0.1:8080/api/usage", "http://[::1]:8080/api/usage"} {
+		raw := mutateManifest(t, func(_ *testing.T, manifest map[string]any) { manifest["network"] = []any{target} })
+		_, err := ParseManifest(raw, "v1.0.0-beta9")
+		require.NoError(t, err)
+	}
+
 	rejected := []struct {
 		name string
 		rule any
@@ -723,6 +729,10 @@ func TestManifestNetwork(t *testing.T) {
 		{name: "query", rule: "https://example.com/v1?x=1", want: "query"},
 		{name: "fragment", rule: "https://example.com/v1#x", want: "fragment"},
 		{name: "http", rule: "http://example.com/v1", want: "https"},
+		{name: "http missing port", rule: "http://127.0.0.1/v1", want: "IP:port"},
+		{name: "http hostname", rule: "http://localhost:8080/v1", want: "IP:port"},
+		{name: "http invalid IP", rule: "http://999.1.1.1:8080/v1", want: "IP:port"},
+		{name: "http invalid port", rule: "http://127.0.0.1:65536/v1", want: "IP:port"},
 		{name: "unanchored regex", rule: map[string]any{"regex": "https://example.com/v1"}, want: "^"},
 		{name: "invalid regex", rule: map[string]any{"regex": "^($"}, want: "invalid"},
 	}

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sub2API · Account quota</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header class="mast">
+      <div><div class="eyebrow">SUB2API</div><h1 id="title">上游账号额度</h1><p id="gateway" class="muted"></p></div>
+      <div class="tools"><button id="settings" type="button"></button><button id="refresh" class="primary" type="button" disabled></button></div>
+    </header>
+    <div class="summary" id="summary"></div>
+    <div class="toolbar"><input id="search" type="search" autocomplete="off"><select id="platform"><option value="all"></option><option value="openai">Codex / OpenAI</option><option value="anthropic">Claude</option></select><span id="updated" class="muted"></span></div>
+    <p id="notice" class="notice" hidden></p>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <section id="accounts" class="accounts" aria-busy="false"></section>
+    <p id="empty" class="empty" hidden></p>
+  </main>
+  <dialog id="confirm">
+    <form method="dialog"><h2 id="confirm-title"></h2><p id="confirm-copy"></p><p id="confirm-detail" class="muted"></p><div class="dialog-actions"><button value="cancel" id="cancel"></button><button value="confirm" id="confirm-button" class="danger-button"></button></div></form>
+  </dialog>
+  <script src="../_axonhub/bridge.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -229,3 +229,28 @@ func (r *recordTripper) maxHitsFor(raw string) int {
 	defer r.mu.Unlock()
 	return r.byURL[raw]
 }
+
+func TestFetchHTTPRequiresPinnedIPPort(t *testing.T) {
+	trip := &recordTripper{status: http.StatusOK, body: "ok"}
+	manager := &Manager{outboundTransport: trip}
+	grants := []string{`^http://192\.168\.1\.2:8080/api/accounts/[0-9]+$`, "http://[::1]:8080/api/usage"}
+	for _, target := range []string{"http://192.168.1.2:8080/api/accounts/7?source=active", "http://[::1]:8080/api/usage"} {
+		_, err := manager.Fetch(context.Background(), grants, FetchRequest{URL: target})
+		require.NoError(t, err, target)
+	}
+	before := trip.hits
+	for _, target := range []string{
+		"http://192.168.1.3:8080/api/accounts/7", "http://192.168.1.2:8081/api/accounts/7",
+		"http://192.168.1.2:8080/api/accounts/7/delete", "http://user:pw@192.168.1.2:8080/api/accounts/7",
+		"http://example.com:8080/api/accounts/7", "http://192.168.1.2/api/accounts/7",
+	} {
+		_, err := manager.Fetch(context.Background(), grants, FetchRequest{URL: target})
+		require.Equal(t, hostPermissionDenied, fetchCode(t, err), target)
+	}
+	_, err := manager.Fetch(context.Background(), []string{`^http://.*$`}, FetchRequest{URL: "http://192.168.1.2:8080/api/accounts/7"})
+	require.Equal(t, hostPermissionDenied, fetchCode(t, err))
+	require.Equal(t, before, trip.hits)
+	trip.status = http.StatusFound
+	_, err = manager.Fetch(context.Background(), grants, FetchRequest{URL: "http://192.168.1.2:8080/api/accounts/7"})
+	require.Equal(t, hostInvalidState, fetchCode(t, err))
+}

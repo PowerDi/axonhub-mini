@@ -1,4 +1,4 @@
-// 职责: 管理插件定时任务的设置、跨实例领取和执行记录。
+// 职责: 管理插件定时任务和页面手动任务的设置、跨实例领取和执行记录。
 // 关联文件:
 //
 //	internal/server/plugin/manager.go
@@ -9,7 +9,7 @@
 //
 // 注意事项:
 //
-//	数据库租约只保护任务领取。外部副作用应使用业务键实现幂等。
+//	数据库租约覆盖执行预算。外部副作用仍须使用业务键实现幂等。
 
 package plugin
 
@@ -35,8 +35,10 @@ import (
 )
 
 const (
-	scheduleTick      = 5 * time.Second
-	scheduleTimeout   = 30 * time.Second
+	scheduleTick    = 5 * time.Second
+	scheduleTimeout = 30 * time.Second
+	// Manual page actions may include an upstream reset and its reconciliation.
+	PageTaskTimeout   = 120 * time.Second
 	scheduleLease     = time.Minute
 	scheduleHistory   = 20
 	scheduleWorkers   = 4
@@ -45,7 +47,8 @@ const (
 	runStatusUnknown  = "unknown"
 )
 
-var errTaskBusy = errors.New("plugin task is already running")
+// ErrTaskBusy means another instance or request holds this task's execution lease.
+var ErrTaskBusy = errors.New("plugin task is already running")
 
 type TaskState struct {
 	Key        string
@@ -257,7 +260,7 @@ func (m *Manager) scanTasks(ctx context.Context) {
 					log.Error(ctx, "plugin task worker panicked", log.Any("panic", recovered), log.Stack("stack"))
 				}
 			}()
-			if _, err := m.executeTask(ctx, row.InstallationID, row.Key, &slot); err != nil && !errors.Is(err, errTaskBusy) {
+			if _, err := m.executeTask(ctx, row.InstallationID, row.Key, &slot, nil); err != nil && !errors.Is(err, ErrTaskBusy) {
 				log.Warn(ctx, "run plugin task", log.String("key", row.Key), log.Int("installation_id", row.InstallationID), log.Cause(err))
 			}
 			return nil
@@ -273,10 +276,19 @@ func scheduleMatches(spec objects.PluginScheduleSpec, row *ent.PluginSchedule, s
 }
 
 func (m *Manager) RunTask(ctx context.Context, installationID int, key string) (*ent.PluginScheduleRun, error) {
-	return m.executeTask(ctx, installationID, key, nil)
+	return m.executeTask(ctx, installationID, key, nil, nil)
 }
 
-func (m *Manager) executeTask(ctx context.Context, installationID int, key string, slot *time.Time) (*ent.PluginScheduleRun, error) {
+// RunTaskWithInput runs a declared task for a direct Owner page action. Input is
+// not persisted in task history and never becomes part of the plugin config.
+func (m *Manager) RunTaskWithInput(ctx context.Context, installationID int, key string, input json.RawMessage) (*ent.PluginScheduleRun, error) {
+	if len(input) > 16<<10 || !json.Valid(input) || !isJSONObject(input) {
+		return nil, errors.New("task input must be a JSON object of at most 16 KiB")
+	}
+	return m.executeTask(ctx, installationID, key, nil, input)
+}
+
+func (m *Manager) executeTask(ctx context.Context, installationID int, key string, slot *time.Time, input json.RawMessage) (*ent.PluginScheduleRun, error) {
 	select {
 	case m.taskSlots <- struct{}{}:
 		defer func() { <-m.taskSlots }()
@@ -303,11 +315,15 @@ func (m *Manager) executeTask(ctx context.Context, installationID int, key strin
 	if slot != nil && !now.Truncate(time.Minute).Equal(*slot) {
 		return nil, nil
 	}
-	run, err := m.claimTask(ctx, installationID, key, slot, now)
+	budget := scheduleTimeout
+	if input != nil {
+		budget = PageTaskTimeout
+	}
+	run, err := m.claimTaskWithLease(ctx, installationID, key, slot, now, budget+30*time.Second)
 	if err != nil || run == nil {
 		return run, err
 	}
-	runCtx, cancel := context.WithTimeout(ctx, scheduleTimeout)
+	runCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	if !m.trackTask(run.ID, pluginTaskRun{key: key, installation: installationID, cancel: cancel}) {
 		cancel()
@@ -323,11 +339,12 @@ func (m *Manager) executeTask(ctx context.Context, installationID int, key strin
 		trigger = "manual"
 	}
 	args, _ := json.Marshal([]any{struct {
-		Key         string     `json:"key"`
-		RunID       int        `json:"runId"`
-		Trigger     string     `json:"trigger"`
-		ScheduledAt *time.Time `json:"scheduledAt"`
-	}{key, run.ID, trigger, run.ScheduledAt}})
+		Key         string          `json:"key"`
+		RunID       int             `json:"runId"`
+		Trigger     string          `json:"trigger"`
+		ScheduledAt *time.Time      `json:"scheduledAt"`
+		Input       json.RawMessage `json:"input,omitempty"`
+	}{key, run.ID, trigger, run.ScheduledAt, input}})
 
 	_, invokeErr := m.Invoke(runCtx, InvokeRequest{
 		InstallationID: loaded.ID, Export: pluginTaskExport, Args: args, Config: loaded.Config,
@@ -356,6 +373,10 @@ func (m *Manager) executeTask(ctx context.Context, installationID int, key strin
 }
 
 func (m *Manager) claimTask(ctx context.Context, installationID int, key string, slot *time.Time, now time.Time) (*ent.PluginScheduleRun, error) {
+	return m.claimTaskWithLease(ctx, installationID, key, slot, now, scheduleLease)
+}
+
+func (m *Manager) claimTaskWithLease(ctx context.Context, installationID int, key string, slot *time.Time, now time.Time, lease time.Duration) (*ent.PluginScheduleRun, error) {
 	var run *ent.PluginScheduleRun
 	err := m.runInTx(ctx, func(ctx context.Context) error {
 		current, err := m.oneRecord(ctx, installationID)
@@ -390,18 +411,18 @@ func (m *Manager) claimTask(ctx context.Context, installationID int, key string,
 		}
 		if row.LeaseUntil > now.Unix() {
 			if slot == nil {
-				return errTaskBusy
+				return ErrTaskBusy
 			}
 			// Consume the tick while another run holds the lease.
 			_, err := claim.Save(ctx)
 			return err
 		}
-		updated, err := claim.SetLeaseUntil(now.Add(scheduleLease).Unix()).Save(ctx)
+		updated, err := claim.SetLeaseUntil(now.Add(lease).Unix()).Save(ctx)
 		if err != nil {
 			return err
 		}
 		if updated != 1 {
-			return errTaskBusy
+			return ErrTaskBusy
 		}
 		if row.ActiveRunID != 0 {
 			if _, err := client.PluginScheduleRun.Update().Where(

@@ -193,7 +193,8 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 
 	// Page routes accept a user JWT only. Service-account keys stay on
 	// /admin/graphql. GraphQL keeps its 10s budget. Fetch uses the 15s
-	// bridge budget. Neither route has a rate limiter.
+	// bridge budget. Owner page tasks use a bounded detached context so closing
+	// an iframe cannot cancel a confirmed upstream operation.
 	pluginGroup := server.Group(
 		"/admin/plugins",
 		middleware.WithJWTAuth(services.AuthService),
@@ -205,6 +206,9 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 		})
 		pluginGroup.POST("/:pluginId/fetch", middleware.WithTimeout(gql.PluginFetchTimeout), func(c *gin.Context) {
 			handlers.Graphql.PluginFetch.ServeHTTP(c.Writer, c.Request)
+		})
+		pluginGroup.POST("/:pluginId/run-task", func(c *gin.Context) {
+			handlers.Graphql.PluginTaskAction.ServeHTTP(c.Writer, c.Request)
 		})
 	}
 

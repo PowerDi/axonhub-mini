@@ -501,6 +501,9 @@ func newPluginEndpointFixture(t *testing.T, name string, catalogHTTP ...*http.Cl
 	pluginGroup.POST("/:pluginId/fetch", middleware.WithTimeout(PluginFetchTimeout), func(c *gin.Context) {
 		handler.PluginFetch.ServeHTTP(c.Writer, c.Request)
 	})
+	pluginGroup.POST("/:pluginId/run-task", func(c *gin.Context) {
+		handler.PluginTaskAction.ServeHTTP(c.Writer, c.Request)
+	})
 	adminGroup := engine.Group("/admin", middleware.WithAdminGraphqlAuth(authSvc), middleware.WithProjectID())
 	adminGroup.POST("/graphql", func(c *gin.Context) {
 		handler.Graphql.ServeHTTP(c.Writer, c.Request)

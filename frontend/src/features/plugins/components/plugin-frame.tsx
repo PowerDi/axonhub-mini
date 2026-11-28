@@ -1,9 +1,20 @@
+// 职责: 承载隔离的插件页面，并代理 GraphQL、网络请求和 Owner 任务操作。
+// 关联文件:
+//   frontend/src/features/plugins/plugin-ui.ts
+//   frontend/src/stores/authStore.ts
+//   internal/server/plugin/uisdk/bridge.js
+//   internal/server/gql/plugin_task_action.go
+//   frontend/src/locales/en.json
+//   frontend/src/locales/zh.json
+// 注意事项:
+//   页面身份由宿主确定；长时间任务的 Owner 权限仍由服务端独立校验。
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { nanoid } from 'nanoid';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { useAuthStore } from '@/stores/authStore';
 import { useSelectedProjectId } from '@/stores/projectStore';
 import { appPath } from '@/lib/app-path';
 import { ensureFreshAccessToken } from '@/lib/auth-session';
@@ -74,6 +85,7 @@ function PluginFrameAttempt({
   const { t, i18n } = useTranslation();
   const { theme, colorScheme } = useTheme();
   const currentProjectId = useSelectedProjectId();
+  const isOwner = useAuthStore((state) => state.auth.user?.isOwner === true);
   const selectedProjectId = actionKey === undefined ? currentProjectId : null;
   const [instanceId] = useState(() => nanoid());
   const router = useRouter();
@@ -135,6 +147,7 @@ function PluginFrameAttempt({
       slot: actionKey === undefined ? null : 'app.header.actions',
       config: data?.config ?? {},
       canWriteKV: Boolean(data?.canWriteKV),
+      canRunTasks: isOwner,
     };
   }
 
@@ -216,7 +229,7 @@ function PluginFrameAttempt({
       reply({ ok: false, error: bridgeError('NOT_READY') });
       return;
     }
-    if (call.method !== 'graphql' && call.method !== 'navigate' && call.method !== 'toast' && call.method !== 'fetch') {
+    if (call.method !== 'graphql' && call.method !== 'navigate' && call.method !== 'toast' && call.method !== 'fetch' && call.method !== 'runTask') {
       reply({ ok: false, error: bridgeError('INVALID_ARGUMENT') });
       return;
     }
@@ -255,15 +268,19 @@ function PluginFrameAttempt({
       reply({ ok: true, result: null });
       return;
     }
-    if (call.method === 'fetch') {
-      const outbound = pluginFetchCallParams(call.params);
+    if (call.method === 'fetch' || call.method === 'runTask') {
+      const isTask = call.method === 'runTask';
+      const taskInput = call.params.input ?? {};
+      const validTask = typeof call.params.key === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(call.params.key)
+        && taskInput && typeof taskInput === 'object' && !Array.isArray(taskInput);
+      const outbound = isTask ? (validTask ? { key: call.params.key, input: taskInput } : null) : pluginFetchCallParams(call.params);
       if (!outbound) {
         reply({ ok: false, error: bridgeError('INVALID_ARGUMENT') });
         return;
       }
       const requestPluginId = pluginId;
       const requestProjectId = selectedProjectId;
-      const timeoutSignal = AbortSignal.timeout(CALL_TIMEOUT_MS);
+      const timeoutSignal = AbortSignal.timeout(isTask ? 130_000 : CALL_TIMEOUT_MS);
       const signal = AbortSignal.any([session.abort.signal, timeoutSignal]);
       try {
         const token = await ensureFreshAccessToken();
@@ -277,7 +294,7 @@ function PluginFrameAttempt({
         if (requestProjectId) {
           headers['X-Project-ID'] = requestProjectId;
         }
-        const response = await fetch(appPath(`/admin/plugins/${encodeURIComponent(requestPluginId)}/fetch`), {
+        const response = await fetch(appPath(`/admin/plugins/${encodeURIComponent(requestPluginId)}/${isTask ? 'run-task' : 'fetch'}`), {
           method: 'POST',
           headers,
           body: JSON.stringify(outbound),
@@ -309,7 +326,7 @@ function PluginFrameAttempt({
         if (session.disposed || sessionRef.current?.id !== session.id) {
           return;
         }
-        const result = pluginFetchResult(payload);
+        const result = isTask ? payload : pluginFetchResult(payload);
         if (!result) {
           reply({ ok: false, error: bridgeError('INTERNAL', response.status) });
           return;

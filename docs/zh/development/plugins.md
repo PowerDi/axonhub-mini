@@ -732,3 +732,22 @@ AxonHub 根据索引核对下载包的 SHA-256、插件 ID 和版本。Owner 在
 - `onEvent`、`onRequest`、`onAttempt` 单次调用 10 秒超时，已 `await` 的 `ctx.fetch` 算在里面。
 - 脚本出错时 fail-open：保持上一个请求，HTTP 状态不变。事件投递被丢掉。
 - LLM 请求或尝试钩子借不到 VM 时，请求返回 429 `plugin_overloaded`，并且不会发往上游。服务端中间件使用上文的整条链预算。
+
+
+## AxonHub mini：页面手动任务与 HTTP 网关
+
+此 fork 增加 `await axonhub.runTask(key, input = {})`，返回 `{ id, status }`。
+仅直接登录的 Owner 可调用，任务必须由当前插件 manifest 声明；页面不能指定其他插件或安装 ID。
+`onTask(ctx, run)` 接收 `run.input`（最多 16 KiB JSON 对象），`run.trigger` 为 `manual`。
+调用复用任务执行记录和跨实例租约，不继承用户权限。页面操作最多 120 秒，租约 150 秒；
+定时任务和原有 GraphQL 手动触发保持 30 秒。关闭页面不取消已确认任务，停用插件仍会取消。
+`init.canRunTasks` 可用于控制按钮，最终权限由服务端复核。副作用应在插件内保存操作标识，
+结果不明不能盲目重试。任务参数不持久化到执行历史，也不会成为插件配置。
+
+`network` 另外支持 `http://IP:端口/路径` 精确授权。HTTP 正则必须以
+`^http://` 加已转义的固定 IP、显式端口及 `/` 开头，不能使用主机通配符；
+例如 `^http://192\.168\.1\.20:8080/api/accounts/[0-9]+$`。
+目标仍须匹配已授予规则，重定向仍被拒绝。HTTPS 保持原有行为。
+这些能力是 mini 扩展，不能仅凭 `pluginApiVersion: 1` 推断其他宿主支持它们。
+
+完整示例见 [Sub2API 账号额度插件](../../../plugins/community/sub2api-quota/README.md)。
