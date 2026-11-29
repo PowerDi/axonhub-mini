@@ -484,7 +484,7 @@ export function onEvent(ctx, event) {
 }
 ```
 
-首版 `slot` 只接受 `app.header.actions`，`effect.type` 只接受 `dialog`。key、title 和 entry 遵循页面规则，action key 在 actions 内唯一。icon 可省略（默认 puzzle），支持 puzzle/search/activity/settings。未知字段、插槽或 effect 会被拒绝；不支持 panels 和渠道操作菜单。
+首版 `slot` 只接受 `app.header.actions`，`effect.type` 只接受 `dialog`。key、title 和 entry 遵循页面规则，action key 在 actions 内唯一。icon 可省略（默认 puzzle），支持 puzzle/search/activity/settings/gauge。未知字段、插槽或 effect 会被拒绝；不支持 panels 和渠道操作菜单。
 
 弹窗使用同一份 Bridge、资源规则和权限机制，只有 actions、没有 pages 的插件也可调用 GraphQL、KV 和已授权的 fetch。初始化包含 `action` key、`slot`、`context: {}`、`page: null`、`panel: null`。全局操作的 `projectId` 固定为 null，调用不携带当前项目头；普通页面继续使用原有项目上下文。关闭弹窗取消在途请求，重新打开使用独立会话。navigate 会关闭弹窗。
 

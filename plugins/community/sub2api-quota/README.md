@@ -11,6 +11,8 @@
 
 原版 upstream 的 `pluginApiVersion: 1` 并不包含上述扩展。先将宿主改动合入并部署，再安装插件。安装包不包含宿主代码。
 
+0.2.1 的顶栏入口使用 `gauge` 仪表盘图标；宿主须支持此图标值，再升级插件包。
+
 ## 打包和安装
 
 **同一个安装包可安装到不同服务器，打包时不需要网关地址或密钥。** 没有依赖安装或构建步骤：
@@ -78,6 +80,8 @@ go test ./internal/server/plugin ./internal/server/gql \
 自动化测试使用模拟 Sub2API 响应，不会消耗真实重置次数。
 
 ## English
+
+Version 0.2.1 uses the `gauge` icon in the header. Update to a host that supports this icon before upgrading the plugin package.
 
 This plugin shows 5-hour and 7-day remaining quota and reset credits for accounts on one Sub2API gateway. It uses server-side scheduled tasks, secret configuration, scoped network grants, and sanitized KV snapshots. Both Chinese and English UI text and host themes are supported.
 

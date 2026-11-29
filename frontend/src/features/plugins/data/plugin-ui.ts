@@ -62,7 +62,7 @@ export interface PluginUIAction {
   key: string;
   slot: 'app.header.actions';
   title: string | Record<string, string>;
-  icon: 'puzzle' | 'search' | 'activity' | 'settings';
+  icon: 'puzzle' | 'search' | 'activity' | 'settings' | 'gauge';
   effect: { type: 'dialog'; entry: string };
   revision: string;
   badge: PluginUIBadge | null;

@@ -646,7 +646,7 @@ func (a PluginUIAction) Validate() error {
 		return fmt.Errorf("title: %w", err)
 	}
 	switch a.Icon {
-	case "", "puzzle", "search", "activity", "settings":
+	case "", "puzzle", "search", "activity", "settings", "gauge":
 	default:
 		return fmt.Errorf("icon %q is not supported", a.Icon)
 	}

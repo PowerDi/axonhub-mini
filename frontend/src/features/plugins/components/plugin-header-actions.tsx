@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouterState } from '@tanstack/react-router';
-import { Activity, Puzzle, Search, Settings, Ellipsis, RefreshCw } from 'lucide-react';
+import { Activity, Gauge, Puzzle, Search, Settings, Ellipsis, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -11,7 +11,7 @@ import { resolvePluginTitle } from '../plugin-ui';
 import { PluginEntryBadge } from './plugin-entry-badge';
 import { PluginFrame } from './plugin-frame';
 
-const icons = { puzzle: Puzzle, search: Search, activity: Activity, settings: Settings };
+const icons = { puzzle: Puzzle, search: Search, activity: Activity, settings: Settings, gauge: Gauge };
 
 // The layout owns the dialog, so closing the dropdown does not dispose the frame.
 export function PluginHeaderActions({ isMobile }: { isMobile: boolean }) {
