@@ -40,6 +40,7 @@ python3 plugins/community/sub2api-quota/package.py \
 - 间隔从上次查询完成后开始计算。页面隐藏、关闭、查询未完成或重置确认框打开时暂停；恢复可见且自动刷新开启时立即检查一次。
 - 前台通过 `/accounts/:id/usage?source=active` 查询，最多同时查询 4 个账号；Sub2API 决定上游缓存是否过期。后台采集保留批量接口。
 - 每个 5h / 7day 窗口展示该响应的 `window_stats.tokens` 和 `window_stats.requests`。这是 Sub2API 在对应窗口内记录的调用，不能代表账号在其他客户端的全部使用量，也不会按额度百分比反推 token。
+- 窗口 token 和请求数分列显示，沿用 AxonHub 仪表盘的 K / M / B 缩写，最多保留一位小数。悬停、键盘聚焦或手机点击数值可查看完整计数；重置倒计时同样可查看完整日期。
 - 未返回窗口统计、权限不足或数据无效时显示“未提供”；真实的 0 显示为 0。查询失败时保留已有数据并提示异常。
 - “最近检查”表示插件成功读取该账号数据的时间，不代表官方额度刚刚更新。Sub2API 的额度与窗口统计可能来自缓存。
 - 额度自动刷新不额外查询重置次数。需要次数时点击“查询次数”；执行重置前仍会核验资格。
@@ -101,7 +102,7 @@ Create one universal package with `package.py --output /tmp/sub2api-quota.axplug
 
 Opening the page immediately queries Sub2API for Owners, after displaying the saved snapshot. Auto refresh offers Off / 5 / 10 / 30 / 60 seconds, defaults to 60 seconds, and saves the Owner's choice in plugin KV for later visits. Manual and automatic refresh use the same active usage endpoint with up to four concurrent account queries and respect Sub2API caches. The interval starts after the previous query finishes. Hidden or closed pages, pending requests and open reset confirmations pause refresh. Non-Owners only read saved snapshots.
 
-Each 5-hour / 7-day window displays its own token and request counts from Sub2API's `window_stats`. These cover calls recorded by that gateway, not the subscription's usage elsewhere. Missing or invalid statistics remain unknown; zero stays zero. “Last checked” means the plugin read the data, not that the provider just updated it. Failed queries retain previous values with an error indicator.
+Each 5-hour / 7-day window displays its own token and request counts from Sub2API's `window_stats`. These cover calls recorded by that gateway, not the subscription's usage elsewhere. Token and request counts use the dashboard’s K / M / B notation with at most one decimal. Hover, focus or tap a value for its exact count, or the reset countdown for its full timestamp. Missing or invalid statistics remain unknown; zero stays zero. “Last checked” means the plugin read the data, not that the provider just updated it. Failed queries retain previous values with an error indicator.
 
 Scheduled collection still runs every five minutes. Refreshing quota does not separately query reset credits; use “Check credits” when needed. Only Owners can refresh or reset. Reset requests are serialized and recorded before dispatch; ambiguous results block further resets until the operator verifies the result in Sub2API. Claude requests carry an idempotency key. The generic local counter reset endpoint is never used.
 

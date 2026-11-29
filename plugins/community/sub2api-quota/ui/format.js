@@ -72,3 +72,12 @@ export function snapshotStale(snapshot, minutes = 10, now = Date.now()) {
   const at = Date.parse(snapshot?.updatedAt);
   return !Number.isFinite(at) || now - at > minutes * 60000;
 }
+
+// Match the dashboard's K/M/B display; unavailable statistics must not become zero.
+export function compactCount(value) {
+  if (!Number.isSafeInteger(value) || value < 0) return null;
+  for (const [divisor, suffix] of [[1e9, "B"], [1e6, "M"], [1e3, "K"]]) {
+    if (value >= divisor) return (value / divisor).toFixed(1).replace(/\.0$/, "") + suffix;
+  }
+  return String(value);
+}

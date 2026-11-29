@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { onTask } from "./plugin.js";
-import { accountSummary, gatewayURL, quotaWindow, codexWindows, snapshotStale, windowStats, SNAPSHOT_KEY } from "./ui/format.js";
+import { accountSummary, gatewayURL, quotaWindow, codexWindows, snapshotStale, windowStats, compactCount, SNAPSHOT_KEY } from "./ui/format.js";
 
 function fixture({ platform = "openai", failReset = false, resetOutcome, count = 2, accounts = null, missingUsage = false } = {}) {
   const records = new Map(); const calls = []; let writes = 0;
@@ -187,6 +187,8 @@ test("an old page confirmation cannot reset or resolve after the gateway changes
 test("window token projection preserves zero, rejects invalid counts and never copies private fields", () => {
   assert.equal(windowStats(null), null);
   assert.deepEqual(windowStats({ tokens: 0, requests: 0 }), { tokens: 0, requests: 0 });
+  for (const [value, expected] of [[0, "0"], [999, "999"], [1000, "1K"], [123456, "123.5K"], [1000000, "1M"], [7654321, "7.7M"], [1000000000, "1B"], [1234567890, "1.2B"]]) assert.equal(compactCount(value), expected);
+  for (const value of [null, undefined, NaN, -1, 1.5, Infinity, "1000"]) assert.equal(compactCount(value), null);
   for (const value of [undefined, null, -1, 1.5, "100", Infinity, Number.MAX_SAFE_INTEGER + 1]) {
     assert.deepEqual(windowStats({ tokens: value, requests: value }), { tokens: null, requests: null });
   }
