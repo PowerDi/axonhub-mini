@@ -74,7 +74,7 @@ func (m *Manager) SetOutboundTransport(transport http.RoundTripper) {
 }
 
 // Fetch sends one authorized HTTPS or explicit HTTP IP:port request.
-// granted is the plugin generation's granted_network snapshot.
+// granted contains static grants and config-bound grants resolved by the caller.
 // The caller context supplies the deadline and cancellation.
 func (m *Manager) Fetch(ctx context.Context, granted []string, req FetchRequest) (FetchResult, error) {
 	return fetchOutbound(ctx, granted, req, m.outboundClient())
@@ -195,8 +195,11 @@ func networkAllows(raw string, parsed *url.URL, granted []string) bool {
 		if isRegexGrant(rule) {
 			// Plain HTTP grants must pin this literal IP and explicit port. A
 			// regex may vary the endpoint path, but never the gateway authority.
-			if parsed.Scheme == "http" && !strings.HasPrefix(rule, "^"+regexp.QuoteMeta("http://"+parsed.Host)+"/") {
-				continue
+			if parsed.Scheme == "http" {
+				prefix := "^" + regexp.QuoteMeta("http://"+parsed.Host)
+				if !strings.HasPrefix(rule, prefix+"/") && !strings.HasPrefix(rule, prefix+"(?:/") {
+					continue
+				}
 			}
 			// Anchor the entire expression, including every alternation branch.
 			// Absolute anchors remain effective when the rule enables multiline mode.

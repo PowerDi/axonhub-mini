@@ -1,8 +1,7 @@
-import { DEFAULT_GATEWAY } from "./gateway.js";
 import { gatewayURL, accountID, accountSummary } from "../ui/format.js";
 
 export function configFor(ctx) {
-  const gateway = gatewayURL(ctx.config.gateway ?? DEFAULT_GATEWAY);
+  const gateway = gatewayURL(ctx.config.gateway);
   const key = String(ctx.config.adminKey ?? "").trim();
   if (!key || key === "******" || /[\r\n]/.test(key)) throw new Error("missing_key");
   const ids = [...new Set((ctx.config.accountIds ?? []).map(accountID))];
@@ -11,7 +10,7 @@ export function configFor(ctx) {
   return { gateway, key, ids, maxAccounts, enableReset: ctx.config.enableReset !== false };
 }
 export function errorCode(error) {
-  const allowed = ["invalid_gateway", "http_requires_ip_port", "missing_key", "invalid_account", "invalid_account_limit", "auth", "permission", "not_found", "rate_limited", "network", "invalid_response", "too_large", "scope", "unsupported", "no_credits", "reset_disabled", "confirmation_expired", "invalid_operation", "pending_reset"];
+  const allowed = ["gateway_changed", "invalid_gateway", "http_requires_ip_port", "missing_key", "invalid_account", "invalid_account_limit", "auth", "permission", "not_found", "rate_limited", "network", "invalid_response", "too_large", "scope", "unsupported", "no_credits", "reset_disabled", "confirmation_expired", "invalid_operation", "pending_reset"];
   return allowed.includes(error?.message) ? error.message : /^http_[0-9]{3}$/.test(error?.message ?? "") ? error.message : "network";
 }
 export function clientFor(ctx, config) {

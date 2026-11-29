@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looplj/axonhub/internal/contexts"
+	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/log"
 	"github.com/stretchr/testify/require"
 )
@@ -29,7 +31,7 @@ func (fn quotaRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func TestSub2APIQuotaRuntime(t *testing.T) {
 	manager := newTestManager(t, newPluginDB(t))
-	ctx := pluginCtx()
+	ctx := contexts.WithUser(pluginCtx(), &ent.User{ID: 1, IsOwner: true})
 	packed, _, err := PackDirectory(filepath.Join("..", "..", "..", "plugins", "community", "sub2api-quota"))
 	require.NoError(t, err)
 	installed, err := manager.Install(ctx, packed, nil, nil)
@@ -40,8 +42,11 @@ func TestSub2APIQuotaRuntime(t *testing.T) {
 	}))
 	require.NoError(t, manager.Enable(ctx, id, nil, installed.Plugin.Manifest.NetworkGrants()))
 	var resets atomic.Int32
+	var target atomic.Value
+	target.Store("127.0.0.1:8080")
 	manager.SetOutboundTransport(quotaRoundTripper(func(r *http.Request) (*http.Response, error) {
 		require.Equal(t, "private-admin-key", r.Header.Get("x-api-key"))
+		require.Equal(t, target.Load(), r.URL.Host)
 		var data string
 		switch r.URL.Path {
 		case "/api/v1/admin/accounts":
@@ -71,7 +76,7 @@ func TestSub2APIQuotaRuntime(t *testing.T) {
 	require.Contains(t, entry.Value, `"remaining":75`)
 	require.NotContains(t, entry.Value, "must-not-persist")
 	require.NotContains(t, entry.Value, "private-admin-key")
-	input := json.RawMessage(fmt.Sprintf(`{"action":"reset","accountId":7,"operationId":"operation_1234567890","requestId":"request_1234567890","confirmedAt":%d}`, time.Now().UnixMilli()))
+	input := json.RawMessage(fmt.Sprintf(`{"action":"reset","gateway":"http://127.0.0.1:8080","accountId":7,"operationId":"operation_1234567890","requestId":"request_1234567890","confirmedAt":%d}`, time.Now().UnixMilli()))
 	for range 2 {
 		run, err = manager.RunTaskWithInput(ctx, id, "sync", input)
 		require.NoError(t, err)
@@ -81,6 +86,28 @@ func TestSub2APIQuotaRuntime(t *testing.T) {
 	entry, err = manager.KVGet(ctx, "local.sub2api-quota", id, "", "reset.operation.operation_1234567890")
 	require.NoError(t, err)
 	require.Contains(t, entry.Value, `"status":"succeeded"`)
+	// The exact same installed package and grant tokens work after a settings-only change.
+	require.NoError(t, manager.UpdateSettings(ctx, id, 100, map[string]any{
+		"gateway": "192.168.1.21:9090", "adminKey": SecretMask, "enableReset": true,
+	}))
+	target.Store("192.168.1.21:9090")
+	// A reset confirmed in the old page must fail before any request to the new gateway.
+	run, err = manager.RunTaskWithInput(ctx, id, "sync", input)
+	require.NoError(t, err)
+	require.Equal(t, "failed", run.Status)
+	require.Equal(t, int32(1), resets.Load())
+	run, err = manager.RunTaskWithInput(ctx, id, "sync", json.RawMessage(`{"action":"refresh","requestId":"refresh_new_gateway"}`))
+	require.NoError(t, err)
+	require.Equal(t, "succeeded", run.Status)
+	entry, err = manager.KVGet(ctx, "local.sub2api-quota", id, "", "quota.snapshot.v1")
+	require.NoError(t, err)
+	require.Contains(t, entry.Value, `"gateway":"http://192.168.1.21:9090"`)
+	input = json.RawMessage(fmt.Sprintf(`{"action":"reset","gateway":"http://192.168.1.21:9090","accountId":7,"operationId":"new_gateway_operation","requestId":"new_gateway_request","confirmedAt":%d}`, time.Now().UnixMilli()))
+	run, err = manager.RunTaskWithInput(ctx, id, "sync", input)
+	require.NoError(t, err)
+	require.Equal(t, "succeeded", run.Status)
+	require.Equal(t, int32(2), resets.Load())
+	require.Equal(t, installed.Plugin.PackageSha256, manager.Current().ByID(id).PackageSHA256)
 	_, err = manager.RunTaskWithInput(context.Background(), id, "sync", json.RawMessage(`[]`))
 	require.Error(t, err)
 }

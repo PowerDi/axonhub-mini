@@ -61,7 +61,12 @@ func (h *pluginFetchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.manager.Fetch(r.Context(), append([]string(nil), row.GrantedNetwork...), plugin.FetchRequest{
+	network, err := row.Manifest.ResolveNetworkGrants(row.GrantedNetwork, row.Config)
+	if err != nil {
+		writeFetchCode(w, http.StatusConflict, "INVALID_STATE", "plugin network configuration is incomplete")
+		return
+	}
+	result, err := h.manager.Fetch(r.Context(), network, plugin.FetchRequest{
 		URL:     body.URL,
 		Method:  body.Method,
 		Headers: body.Headers,

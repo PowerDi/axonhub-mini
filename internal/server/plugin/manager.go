@@ -649,6 +649,9 @@ func (m *Manager) upgradePlugin(ctx context.Context, current pluginRecord, zip [
 				return fmt.Errorf("disable the plugin before upgrading, then configure it: %w", err)
 			}
 		}
+		if err := pkg.Manifest.ValidateNetworkConfig(plan.Config, row.Enabled); err != nil {
+			return err
+		}
 		if row.Enabled && plan.Diff.NeedsPreview() && submitted == nil && submittedNetwork == nil {
 			preview = previewFrom(row, pkg, plan.Diff)
 			saved = row.entity()
@@ -710,6 +713,9 @@ func (m *Manager) Enable(ctx context.Context, id int, granted []string, grantedN
 		if err := checkConfigForEnable(row.Manifest.ConfigSchema, row.Config); err != nil {
 			return err
 		}
+		if err := row.Manifest.ValidateNetworkConfig(row.Config, true); err != nil {
+			return err
+		}
 		normalized, err := permissionsSubset(granted, row.Manifest.Permissions)
 		if err != nil {
 			return err
@@ -763,8 +769,14 @@ func (m *Manager) UpdateSettings(ctx context.Context, id int, priority int, conf
 		if slices.Contains(row.Granted, permSQL) && !isOwner {
 			return xerrors.ForbiddenError("only the Owner can configure a plugin with sql access")
 		}
+		if row.Manifest.HasConfigNetwork() && !isOwner {
+			return xerrors.ForbiddenError("only the Owner can configure a plugin with config-bound network access")
+		}
 		config = keepSecretValues(row.Manifest.ConfigSchema, row.Config, config)
 		if err := validateStoredConfig(row.Manifest.ConfigSchema, config); err != nil {
+			return err
+		}
+		if err := row.Manifest.ValidateNetworkConfig(config, row.Enabled); err != nil {
 			return err
 		}
 		if row.Enabled {

@@ -2,20 +2,20 @@
   "schemaVersion": 1,
   "id": "local.sub2api-quota",
   "name": "Sub2API 账号额度",
-  "version": "0.1.0",
-  "description": "查询上游 Sub2API 账号的 5h / 7day 剩余额度与重置次数，由 Owner 手动重置。需要 AxonHub mini 的插件页面任务与 HTTP IP:端口支持。",
+  "version": "0.2.0",
+  "description": "查询上游 Sub2API 账号的 5h / 7day 剩余额度与重置次数，由 Owner 手动重置。安装后在设置中配置网关地址和管理密钥。",
   "axonhubVersion": "^1.0.0",
   "pluginApiVersion": 1,
   "permissions": [],
   "network": [
-    { "regex": "^http://127\\.0\\.0\\.1:8080/api/v1/admin/accounts(/[1-9][0-9]*|/usage/batch|/[1-9][0-9]*/usage|/[1-9][0-9]*/claude/reset-credits(/redeem)?)?$" },
-    { "regex": "^http://127\\.0\\.0\\.1:8080/api/v1/admin/openai/accounts/[1-9][0-9]*/(quota|reset-quota)$" }
+    { "originConfig": "gateway", "pathRegex": "^/api/v1/admin/accounts(/[1-9][0-9]*|/usage/batch|/[1-9][0-9]*/usage|/[1-9][0-9]*/claude/reset-credits(/redeem)?)?$" },
+    { "originConfig": "gateway", "pathRegex": "^/api/v1/admin/openai/accounts/[1-9][0-9]*/(quota|reset-quota)$" }
   ],
   "configSchema": {
     "type": "object",
     "required": ["gateway", "adminKey"],
     "properties": {
-      "gateway": { "type": "string", "title": "网关地址 / Gateway", "description": "须与插件网络授权一致；更换地址请重新运行 package.py。Must match the packaged network grant.", "default": "http://127.0.0.1:8080" },
+      "gateway": { "type": "string", "title": "网关地址 / Gateway", "description": "填写 IP:端口 或 HTTPS 地址；保存后生效，更换地址无需重新打包。Enter IP:port or an HTTPS origin. Save to change gateways; no repackaging needed." },
       "adminKey": { "type": "string", "title": "Sub2API 管理密钥 / Admin API key", "format": "secret" },
       "accountIds": { "type": "array", "items": { "type": "string" }, "title": "账号 ID（留空查询授权范围）/ Account IDs", "default": [] },
       "maxAccounts": { "type": "integer", "title": "自动发现账号上限 / Discovery limit", "minimum": 1, "maximum": 200, "default": 50 },

@@ -170,6 +170,8 @@ export async function onTask(ctx, run) {
   const requestId = /^[A-Za-z0-9_-]{16,80}$/.test(input.requestId ?? "") ? input.requestId : null;
   try {
     const config = configFor(ctx);
+    // A confirmation from an open page must never target a newly configured gateway.
+    if ((input.gateway !== undefined || ["reset", "resolve"].includes(action)) && input.gateway !== config.gateway) throw new Error("gateway_changed");
     const request = clientFor(ctx, config);
     if (action === "refresh") await refresh(ctx, config, request, run.trigger === "manual");
     else if (action === "inspect") await inspect(ctx, config, request, input);

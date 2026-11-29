@@ -7,10 +7,10 @@ const require = createRequire(new URL("../../../frontend/package.json", import.m
 const { chromium } = require("@playwright/test");
 const root = import.meta.dirname;
 
-async function openUI(browser, { locale = "zh-CN", owner = true, dark = false, uncertain = false, width = 1050 } = {}) {
+async function openUI(browser, { locale = "zh-CN", owner = true, dark = false, uncertain = false, width = 1050, gateway = "192.168.1.20:8080" } = {}) {
   const page = await browser.newPage({ viewport: { width, height: 830 } });
   const errors = []; page.on("pageerror", error => errors.push(error.message));
-  await page.addInitScript(({ locale, owner, dark, uncertain }) => {
+  await page.addInitScript(({ locale, owner, dark, uncertain, gateway }) => {
     const now = new Date().toISOString();
     const make = (id, name, platform, five, seven) => ({ id, name, platform, type: "oauth", resetSupported: true, fiveHour: { remaining: five, used: five == null ? null : 100 - five, resetsAt: new Date(Date.now() + 7200000).toISOString() }, sevenDay: { remaining: seven, used: seven == null ? null : 100 - seven, resetsAt: new Date(Date.now() + 259200000).toISOString() }, reset: { count: 2, canReset: true, checkedAt: now }, updatedAt: now });
     window.snapshot = { version: 1, gateway: "http://192.168.1.20:8080", updatedAt: now, accounts: [make(7, "Codex · Team account", "openai", 68, 42), make(8, "Claude · Primary", "anthropic", 12, 83), make(9, "Codex · Secondary", "openai", null, null)] };
@@ -19,7 +19,7 @@ async function openUI(browser, { locale = "zh-CN", owner = true, dark = false, u
     const applyTokens = () => Object.entries(tokens).forEach(([key, value]) => document.documentElement.style.setProperty(key, value));
     if (document.documentElement) applyTokens(); else document.addEventListener("DOMContentLoaded", applyTokens, { once: true });
     window.axonhub = {
-      ready: async () => ({ locale, canRunTasks: owner, config: { gateway: "192.168.1.20:8080", enableReset: true } }),
+      ready: async () => ({ locale, canRunTasks: owner, config: { gateway, enableReset: true } }),
       onTheme(fn) { fn({ theme: dark ? "dark" : "light" }); },
       graphql: async () => ({ data: { snapshot: { value: JSON.stringify(window.snapshot) }, action: window.lastAction ? { value: JSON.stringify(window.lastAction) } : null } }),
       navigate: async () => {},
@@ -36,7 +36,7 @@ async function openUI(browser, { locale = "zh-CN", owner = true, dark = false, u
         return { id: 1, status: "succeeded" };
       },
     };
-  }, { locale, owner, dark, uncertain });
+  }, { locale, owner, dark, uncertain, gateway });
   await page.route("http://quota.test/**", async route => {
     const file = new URL(route.request().url()).pathname.replace(/^\//, "") || "index.html";
     if (file === "_axonhub/bridge.js") return route.fulfill({ contentType: "text/javascript", body: "" });
@@ -44,12 +44,13 @@ async function openUI(browser, { locale = "zh-CN", owner = true, dark = false, u
     await route.fulfill({ body: await readFile(path.join(root, "ui", file)), contentType: ({ ".html": "text/html", ".js": "text/javascript", ".css": "text/css" })[extension] });
   });
   await page.goto("http://quota.test/index.html");
-  await page.locator(".card").first().waitFor();
+  if (gateway === "192.168.1.20:8080") await page.locator(".card").first().waitFor();
+  else await page.locator("#empty").waitFor();
   return { page, errors };
 }
 
 test("quota UI: search, confirmation, single reset and mobile dark layout", async () => {
-  const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  const browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer"] });
   try {
     const { page, errors } = await openUI(browser);
     assert.equal(await page.locator(".card").count(), 3);
@@ -66,6 +67,7 @@ test("quota UI: search, confirmation, single reset and mobile dark layout", asyn
     await page.waitForFunction(() => document.getElementById("status").textContent.includes("重置完成"));
     assert.equal(await page.evaluate(() => taskCalls.filter(call => call.input.action === "reset").length), 1);
     assert.match(await page.locator(".card").first().innerText(), /100\.0%/);
+    assert.equal(await page.evaluate(() => taskCalls.every(call => call.input.gateway === "http://192.168.1.20:8080")), true);
     assert.deepEqual(errors, []);
     if (process.env.QUOTA_SCREENSHOT_DIR) {
       await mkdir(process.env.QUOTA_SCREENSHOT_DIR, { recursive: true });
@@ -81,7 +83,7 @@ test("quota UI: search, confirmation, single reset and mobile dark layout", asyn
 });
 
 test("quota UI: non-Owner cannot trigger tasks; uncertain reset stays locked", async () => {
-  const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  const browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer"] });
   try {
     const reader = await openUI(browser, { locale: "en", owner: false });
     assert.equal(await reader.page.locator("#refresh").isDisabled(), true);
@@ -100,5 +102,24 @@ test("quota UI: non-Owner cannot trigger tasks; uncertain reset stays locked", a
     assert.equal(await page.evaluate(() => taskCalls.filter(call => call.input.action === "reset").length), 1);
     assert.deepEqual(errors, []);
     await page.close();
+  } finally { await browser.close(); }
+});
+
+test("universal package UI handles missing gateway and hides previous gateway data", async () => {
+  const browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer"] });
+  try {
+    const missing = await openUI(browser, { gateway: "" });
+    assert.match(await missing.page.locator("#gateway").innerText(), /尚未配置网关/);
+    assert.equal(await missing.page.locator("#refresh").isDisabled(), true);
+    assert.equal(await missing.page.locator("#settings").isEnabled(), true);
+    assert.equal(await missing.page.locator(".card").count(), 0);
+    assert.deepEqual(missing.errors, []);
+    await missing.page.close();
+    const changed = await openUI(browser, { gateway: "192.168.1.99:9090" });
+    assert.equal(await changed.page.locator("#gateway").innerText(), "http://192.168.1.99:9090");
+    assert.equal(await changed.page.locator("#refresh").isEnabled(), true);
+    assert.equal(await changed.page.locator(".card").count(), 0);
+    assert.deepEqual(changed.errors, []);
+    await changed.page.close();
   } finally { await browser.close(); }
 });

@@ -750,4 +750,19 @@ AxonHub 根据索引核对下载包的 SHA-256、插件 ID 和版本。Owner 在
 目标仍须匹配已授予规则，重定向仍被拒绝。HTTPS 保持原有行为。
 这些能力是 mini 扩展，不能仅凭 `pluginApiVersion: 1` 推断其他宿主支持它们。
 
+
+配置型网络规则可引用运行时设置，例如：
+
+```json
+{"originConfig":"gateway","pathRegex":"^/api/v1/admin/accounts(/[0-9]+/usage)?$"}
+```
+
+`originConfig` 必须引用 `configSchema` 中必填、非 secret 的字符串字段。
+授权记录保存字段名和路径表达式，宿主只使用保存的配置解析目标地址；页面或脚本不能传入替代地址扩大授权。
+`pathRegex` 最多 256 字符，以 `^/` 开始、`$` 结束，各分支均须匹配以 `/` 开始的路径。
+Owner 安装后在设置填写 `gateway`，可使用 `IP:端口`（默认 HTTP）或 HTTPS origin；
+禁止 userinfo、路径前缀、query 和 fragment。修改并保存地址后，后续任务和页面请求使用新的目标，
+无需重新打包或安装；正在执行的任务保留启动时的配置快照。设置只允许 Owner 修改。
+静态 URL 和 regex 授权的存储格式不变。
+
 完整示例见 [Sub2API 账号额度插件](../../../plugins/community/sub2api-quota/README.md)。

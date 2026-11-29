@@ -106,7 +106,9 @@ var (
 		ConfigTypeArray:   {},
 	}
 	networkRuleFieldNames = map[string]struct{}{
-		"regex": {},
+		"regex":        {},
+		"originConfig": {},
+		"pathRegex":    {},
 	}
 )
 
@@ -156,14 +158,20 @@ type PluginServerMiddleware struct {
 
 // PluginNetworkRule is one manifest.network entry.
 // Exact is the declared HTTPS or explicit HTTP IP:port URL. Regex is the declared regexp source.
-// Exactly one of them is set. The grant token is Exact, or Regex when Exact is empty.
+// Config-bound rules instead declare OriginConfig and PathRegex; their canonical JSON is the grant token.
 type PluginNetworkRule struct {
-	Exact string
-	Regex string
+	Exact        string
+	Regex        string
+	OriginConfig string
+	PathRegex    string
 }
 
-// Grant returns the canonical grant token: the declared URL, or the regex source.
+// Grant returns a stable token for a static URL, regex, or config-bound rule.
 func (r PluginNetworkRule) Grant() string {
+	if r.OriginConfig != "" {
+		raw, _ := r.MarshalJSON()
+		return string(raw)
+	}
 	if r.Regex != "" {
 		return r.Regex
 	}
@@ -367,6 +375,11 @@ func (m *PluginManifest) validateNetwork() error {
 		if err := rule.validate(); err != nil {
 			return fmt.Errorf("network[%d]: %w", i, err)
 		}
+		if rule.OriginConfig != "" {
+			if err := m.validateNetworkOriginField(rule.OriginConfig); err != nil {
+				return fmt.Errorf("network[%d]: %w", i, err)
+			}
+		}
 		token := rule.Grant()
 		if _, ok := seen[token]; ok {
 			return fmt.Errorf("network rule %q is duplicated", token)
@@ -377,6 +390,26 @@ func (m *PluginManifest) validateNetwork() error {
 }
 
 func (r PluginNetworkRule) validate() error {
+	if r.OriginConfig != "" || r.PathRegex != "" {
+		if r.Exact != "" || r.Regex != "" || r.OriginConfig == "" || r.PathRegex == "" {
+			return errors.New("config-bound rule requires only originConfig and pathRegex")
+		}
+		if err := validateNetworkRegex(r.PathRegex); err != nil {
+			return err
+		}
+		if !strings.HasPrefix(r.PathRegex, "^/") {
+			return errors.New("pathRegex must start with ^/")
+		}
+		pattern, err := regexp.Compile(strings.TrimSuffix(strings.TrimPrefix(r.PathRegex, "^"), "$"))
+		if err != nil {
+			return errors.New("pathRegex must end with an unescaped anchor")
+		}
+		prefix, _ := pattern.LiteralPrefix()
+		if !strings.HasPrefix(prefix, "/") {
+			return errors.New("all pathRegex alternatives must start with /")
+		}
+		return nil
+	}
 	if r.Regex != "" && r.Exact != "" {
 		return errors.New("network rule must be a URL string or a regex object")
 	}
@@ -424,7 +457,7 @@ func validateNetworkRegex(source string) error {
 	return nil
 }
 
-// UnmarshalJSON reads a URL string or {"regex": source}.
+// UnmarshalJSON reads a static or config-bound network rule.
 func (r *PluginNetworkRule) UnmarshalJSON(data []byte) error {
 	parsed, err := decodeNetworkRule(data, 0)
 	if err != nil {
@@ -434,8 +467,14 @@ func (r *PluginNetworkRule) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// MarshalJSON writes a URL string or {"regex": source}.
+// MarshalJSON preserves static rules and encodes config-bound grants canonically.
 func (r PluginNetworkRule) MarshalJSON() ([]byte, error) {
+	if r.OriginConfig != "" || r.PathRegex != "" {
+		return json.Marshal(struct {
+			OriginConfig string `json:"originConfig"`
+			PathRegex    string `json:"pathRegex"`
+		}{r.OriginConfig, r.PathRegex})
+	}
 	if r.Regex != "" {
 		return json.Marshal(struct {
 			Regex string `json:"regex"`
@@ -1481,6 +1520,23 @@ func decodeNetworkRule(data []byte, index int) (PluginNetworkRule, error) {
 		}
 		if err := rejectUnknownFields(obj, networkRuleFieldNames, fieldPath); err != nil {
 			return PluginNetworkRule{}, err
+		}
+		if _, origin := obj["originConfig"]; origin || obj["pathRegex"] != nil {
+			if obj["regex"] != nil {
+				return PluginNetworkRule{}, fmt.Errorf("%s cannot mix regex and originConfig", fieldPath)
+			}
+			field, err := decodeJSONString(obj["originConfig"], fieldPath+".originConfig")
+			if err != nil {
+				return PluginNetworkRule{}, err
+			}
+			pattern, err := decodeJSONString(obj["pathRegex"], fieldPath+".pathRegex")
+			if err != nil {
+				return PluginNetworkRule{}, err
+			}
+			if field == "" || pattern == "" {
+				return PluginNetworkRule{}, fmt.Errorf("%s requires non-empty originConfig and pathRegex", fieldPath)
+			}
+			return PluginNetworkRule{OriginConfig: field, PathRegex: pattern}, nil
 		}
 		raw, ok := obj["regex"]
 		if !ok {

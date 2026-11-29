@@ -37,7 +37,7 @@ function fixture({ platform = "openai", failReset = false, resetOutcome, count =
   };
   return { ctx, records, calls, account, read: key => JSON.parse(records.get(key) ?? "null"), async run(input = {}, trigger = "manual") { writes = 0; return onTask(ctx, { key: "sync", trigger, input: { ...input, requestId: "request_1234567890" } }); } };
 }
-const resetInput = () => ({ action: "reset", accountId: 7, operationId: "operation_1234567890", confirmedAt: Date.now() });
+const resetInput = () => ({ action: "reset", gateway: "http://192.168.1.2:8080", accountId: 7, operationId: "operation_1234567890", confirmedAt: Date.now() });
 const resetCalls = fx => fx.calls.filter(call => /\/(reset-quota|redeem)$/.test(call.url));
 
 test("quota unknown/null/overuse and reset window classification", () => {
@@ -145,6 +145,36 @@ test("unreadable or corrupt operation state fails closed before any reset", asyn
 test("an unresolved reset cannot be overwritten by switching gateways", async () => {
   const fx = fixture({ failReset: true }); await fx.run(resetInput());
   fx.ctx.config.gateway = "192.168.1.3:8080";
-  await assert.rejects(fx.run({ ...resetInput(), operationId: "operation_elsewhere_123" }), /pending_reset/);
+  await assert.rejects(fx.run({ ...resetInput(), gateway: "http://192.168.1.3:8080", operationId: "operation_elsewhere_123" }), /pending_reset/);
   assert.equal(resetCalls(fx).length, 1);
+});
+
+test("gateway is required at runtime; no packaged address fallback", async () => {
+  const fx = fixture(); delete fx.ctx.config.gateway;
+  await assert.rejects(fx.run(), /invalid_gateway/);
+  assert.equal(fx.calls.length, 0);
+});
+
+test("saving a new gateway switches requests and discards the old gateway snapshot", async () => {
+  const fx = fixture(); await fx.run({}, "scheduled");
+  const firstCount = fx.calls.length;
+  fx.ctx.config.gateway = "192.168.1.99:9090";
+  await fx.run({}, "scheduled");
+  assert.ok(fx.calls.slice(firstCount).every(call => call.url.startsWith("http://192.168.1.99:9090/")));
+  assert.equal(fx.read(SNAPSHOT_KEY).gateway, "http://192.168.1.99:9090");
+});
+
+
+test("an old page confirmation cannot reset or resolve after the gateway changes", async () => {
+  for (const action of ["reset", "resolve"]) {
+    const fx = fixture();
+    const input = { ...resetInput(), action };
+    fx.ctx.config.gateway = "192.168.1.99:9090";
+    await assert.rejects(fx.run(input), /gateway_changed/);
+    assert.equal(fx.calls.length, 0);
+    assert.equal(fx.read("quota.action.v1").error, "gateway_changed");
+    delete input.gateway;
+    await assert.rejects(fx.run(input), /gateway_changed/);
+    assert.equal(fx.calls.length, 0);
+  }
 });

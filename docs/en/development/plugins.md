@@ -761,4 +761,21 @@ host; for example `^http://192\.168\.1\.20:8080/api/accounts/[0-9]+$`. Requests 
 match granted rules and redirects remain prohibited. HTTPS behavior is unchanged.
 These are mini extensions; `pluginApiVersion: 1` alone does not imply support elsewhere.
 
+Config-bound rules can reference a runtime setting, for example:
+
+```json
+{"originConfig":"gateway","pathRegex":"^/api/v1/admin/accounts(/[0-9]+/usage)?$"}
+```
+
+`originConfig` must reference a required, non-secret string property in `configSchema`.
+Grants store the field name and path expression, not a concrete gateway. The host resolves
+the target from saved settings only; a page or script cannot override that configuration.
+`pathRegex` is limited to 256 characters, starts with `^/`, ends with `$`, and every alternative
+must match a path beginning with `/`. Owners configure an `IP:port` (HTTP by default) or
+HTTPS origin after installation. Credentials, path prefixes, queries, and fragments are
+rejected. Saving a different address changes subsequent tasks and page requests without
+repackaging or reinstalling; in-flight tasks retain their original configuration snapshot.
+Only Owners can edit settings on a plugin with config-bound network access. Existing static
+URL and regex grant encodings are unchanged.
+
 See the [Sub2API quota plugin](../../../plugins/community/sub2api-quota/README.md).

@@ -157,6 +157,11 @@ func (m *Manager) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, 
 	discard := true
 	defer func() { exec.release(vm, discard) }()
 
+	network, err := loaded.Manifest.ResolveNetworkGrants(loaded.GrantedNetwork, loaded.Config)
+	if err != nil {
+		return InvokeResult{}, err
+	}
+
 	result, callErr, discard := m.callExport(ctx, vm, callExportInput{
 		pluginID:           loaded.PluginID,
 		installationID:     req.InstallationID,
@@ -166,7 +171,7 @@ func (m *Manager) Invoke(ctx context.Context, req InvokeRequest) (InvokeResult, 
 		config:             config,
 		timeout:            req.Timeout,
 		granted:            loaded.GrantedPermissions,
-		network:            loaded.GrantedNetwork,
+		network:            network,
 		requestJSON:        req.HostRequest,
 		attemptJSON:        req.HostAttempt,
 		requestContextJSON: req.requestContextJSON,
