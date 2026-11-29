@@ -13,7 +13,8 @@
       <div class="tools"><button id="settings" type="button"></button><button id="refresh" class="primary" type="button" disabled></button></div>
     </header>
     <div class="summary" id="summary"></div>
-    <div class="toolbar"><input id="search" type="search" autocomplete="off"><select id="platform"><option value="all"></option><option value="openai">Codex / OpenAI</option><option value="anthropic">Claude</option></select><span id="updated" class="muted"></span></div>
+    <div class="toolbar"><input id="search" type="search" autocomplete="off"><select id="platform"><option value="all"></option><option value="openai">Codex / OpenAI</option><option value="anthropic">Claude</option></select><label class="refresh-control"><span id="auto-refresh-label"></span><select id="auto-refresh"></select></label><span id="updated" class="muted"></span></div>
+    <p id="stats-hint" class="muted stats-hint"></p>
     <p id="notice" class="notice" hidden></p>
     <p id="status" class="status" role="status" aria-live="polite"></p>
     <section id="accounts" class="accounts" aria-busy="false"></section>

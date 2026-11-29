@@ -56,7 +56,7 @@ func TestSub2APIQuotaRuntime(t *testing.T) {
 		case "/api/v1/admin/accounts/usage/batch":
 			data = `{"usage":{"7":{"five_hour":{"utilization":25},"seven_day":{"utilization":60}}},"errors":{}}`
 		case "/api/v1/admin/accounts/7/usage":
-			data = `{"five_hour":{"utilization":0},"seven_day":{"utilization":0}}`
+			data = `{"five_hour":{"utilization":25,"window_stats":{"tokens":1234,"requests":5}},"seven_day":{"utilization":60,"window_stats":{"tokens":9876,"requests":20}}}`
 		case "/api/v1/admin/openai/accounts/7/quota":
 			data = `{"rate_limit_reset_credits":{"available_count":2}}`
 		case "/api/v1/admin/openai/accounts/7/reset-quota":
@@ -74,6 +74,8 @@ func TestSub2APIQuotaRuntime(t *testing.T) {
 	entry, err := manager.KVGet(ctx, "local.sub2api-quota", id, "", "quota.snapshot.v1")
 	require.NoError(t, err)
 	require.Contains(t, entry.Value, `"remaining":75`)
+	require.Contains(t, entry.Value, `"tokens":1234`)
+	require.Contains(t, entry.Value, `"tokens":9876`)
 	require.NotContains(t, entry.Value, "must-not-persist")
 	require.NotContains(t, entry.Value, "private-admin-key")
 	input := json.RawMessage(fmt.Sprintf(`{"action":"reset","gateway":"http://127.0.0.1:8080","accountId":7,"operationId":"operation_1234567890","requestId":"request_1234567890","confirmedAt":%d}`, time.Now().UnixMilli()))

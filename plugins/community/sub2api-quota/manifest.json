@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "local.sub2api-quota",
   "name": "Sub2API 账号额度",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "查询上游 Sub2API 账号的 5h / 7day 剩余额度与重置次数，由 Owner 手动重置。安装后在设置中配置网关地址和管理密钥。",
   "axonhubVersion": "^1.0.0",
   "pluginApiVersion": 1,

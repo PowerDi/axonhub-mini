@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { onTask } from "./plugin.js";
-import { accountSummary, gatewayURL, quotaWindow, codexWindows, snapshotStale, SNAPSHOT_KEY } from "./ui/format.js";
+import { accountSummary, gatewayURL, quotaWindow, codexWindows, snapshotStale, windowStats, SNAPSHOT_KEY } from "./ui/format.js";
 
 function fixture({ platform = "openai", failReset = false, resetOutcome, count = 2, accounts = null, missingUsage = false } = {}) {
   const records = new Map(); const calls = []; let writes = 0;
   const account = { id: 7, name: "Demo", platform, type: "oauth", credentials: { access_token: "MUST_NOT_LEAK" }, extra: { secret: "MUST_NOT_LEAK" } };
-  const usage = { five_hour: { utilization: 32, resets_at: "2027-01-01T12:00:00Z" }, seven_day: { utilization: 80, remaining_seconds: 3600 } };
+  const usage = { five_hour: { utilization: 32, resets_at: "2027-01-01T12:00:00Z", window_stats: { tokens: 123456, requests: 12, secret: "MUST_NOT_LEAK" } }, seven_day: { utilization: 80, resets_at: "2027-01-07T12:00:00Z", window_stats: { tokens: 7654321, requests: 123 } } };
   const creditPayload = () => platform === "openai" ? { rate_limit_reset_credits: { available_count: count }, rate_limit: { primary_window: { used_percent: 32, limit_window_seconds: 18000 }, secondary_window: { used_percent: 80, limit_window_seconds: 604800 } } } : { eligible: true, available_count: count, credits: [{ redeemable: true, clears: ["five_hour", "seven_day"], expires_at: "2027-01-01" }] };
   const ctx = {
     config: { gateway: "192.168.1.2:8080", adminKey: "admin-secret", enableReset: true, maxAccounts: 200 },
@@ -78,9 +78,13 @@ test("200 account collection stays within host write budget and 100-ID batches",
   assert.equal(fx.read(SNAPSHOT_KEY).accounts.length, 200);
   assert.equal(fx.calls.filter(call => call.body).length, 2);
 });
-test("manual refresh probes reset counts; disabled reset never consumes", async () => {
+test("manual refresh reads active usage and window tokens without querying reset credits", async () => {
   const fx = fixture(); await fx.run();
-  assert.equal(fx.read(SNAPSHOT_KEY).accounts[0].reset.count, 2);
+  assert.equal(fx.read(SNAPSHOT_KEY).accounts[0].reset, undefined);
+  assert.equal(fx.read(SNAPSHOT_KEY).accounts[0].fiveHour.stats.tokens, 123456);
+  assert.equal(fx.read(SNAPSHOT_KEY).accounts[0].sevenDay.stats.tokens, 7654321);
+  assert.ok(fx.calls.some(call => call.url.endsWith("/accounts/7/usage?source=active")));
+  assert.equal(fx.calls.filter(call => /quota$|reset-credits$|usage\/batch$/.test(call.url)).length, 0);
   fx.ctx.config.enableReset = false;
   await assert.rejects(fx.run(resetInput()), /reset_disabled/);
   assert.equal(resetCalls(fx).length, 0);
@@ -176,5 +180,65 @@ test("an old page confirmation cannot reset or resolve after the gateway changes
     delete input.gateway;
     await assert.rejects(fx.run(input), /gateway_changed/);
     assert.equal(fx.calls.length, 0);
+  }
+});
+
+
+test("window token projection preserves zero, rejects invalid counts and never copies private fields", () => {
+  assert.equal(windowStats(null), null);
+  assert.deepEqual(windowStats({ tokens: 0, requests: 0 }), { tokens: 0, requests: 0 });
+  for (const value of [undefined, null, -1, 1.5, "100", Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.deepEqual(windowStats({ tokens: value, requests: value }), { tokens: null, requests: null });
+  }
+  assert.deepEqual(windowStats({ tokens: 42, requests: 2, secret: "private" }), { tokens: 42, requests: 2 });
+});
+
+test("Claude foreground refresh uses the normal active endpoint and leaves cache policy upstream", async () => {
+  const fx = fixture({ platform: "anthropic" });
+  await fx.run();
+  assert.deepEqual(fx.calls.map(call => new URL(call.url).pathname), ["/api/v1/admin/accounts", "/api/v1/admin/accounts/7/usage"]);
+  assert.equal(new URL(fx.calls[1].url).search, "?source=active");
+  assert.equal(fx.read(SNAPSHOT_KEY).accounts[0].fiveHour.stats.tokens, 123456);
+  assert.equal(fx.read(SNAPSHOT_KEY).accounts[0].sevenDay.stats.requests, 123);
+  assert.ok(fx.read(SNAPSHOT_KEY).checkedAt);
+  assert.doesNotMatch(JSON.stringify([...fx.records]), /MUST_NOT_LEAK/);
+});
+
+test("foreground query failures keep the previous windows and mark the account stale", async () => {
+  const fx = fixture(); await fx.run();
+  const previous = fx.read(SNAPSHOT_KEY).accounts[0];
+  const fetch = fx.ctx.fetch;
+  fx.ctx.fetch = async (url, options) => url.includes("/usage?") ? { status: 429, body: "PRIVATE" } : fetch(url, options);
+  await fx.run();
+  const row = fx.read(SNAPSHOT_KEY).accounts[0];
+  assert.deepEqual(row.fiveHour, previous.fiveHour);
+  assert.deepEqual(row.sevenDay, previous.sevenDay);
+  assert.equal(row.checkedAt, previous.checkedAt);
+  assert.equal(row.error, "rate_limited");
+  assert.doesNotMatch(JSON.stringify([...fx.records]), /PRIVATE/);
+});
+
+test("a later response without statistics drops old token counts instead of presenting them as current", async () => {
+  const fx = fixture(); await fx.run();
+  const fetch = fx.ctx.fetch;
+  fx.ctx.fetch = async (url, options) => url.includes("/usage?") ? { status: 200, body: JSON.stringify({ code: 0, data: { five_hour: { utilization: 2 } } }) } : fetch(url, options);
+  await fx.run();
+  const row = fx.read(SNAPSHOT_KEY).accounts[0];
+  assert.equal(row.fiveHour.stats, null);
+  assert.equal(row.sevenDay, null);
+});
+
+test("Codex credit queries preserve token statistics only when the quota window still matches", async () => {
+  for (const match of [true, false]) {
+    const fx = fixture(); const fetch = fx.ctx.fetch;
+    fx.ctx.fetch = async (url, options) => url.endsWith("/quota") ? { status: 200, body: JSON.stringify({ code: 0, data: {
+      rate_limit_reset_credits: { available_count: 2 },
+      rate_limit: { primary_window: { used_percent: 12, limit_window_seconds: 18000, reset_at: Date.parse(match ? "2027-01-01T12:00:00Z" : "2027-01-02T12:00:00Z") / 1000 } },
+    } }) } : fetch(url, options);
+    await fx.run({ action: "inspect", accountId: 7 });
+    const row = fx.read(SNAPSHOT_KEY).accounts[0];
+    assert.equal(row.fiveHour.remaining, 88);
+    assert.equal(row.fiveHour.stats?.tokens ?? null, match ? 123456 : null);
+    assert.equal(row.reset.count, 2);
   }
 });

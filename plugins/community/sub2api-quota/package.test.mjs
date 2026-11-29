@@ -14,7 +14,7 @@ test("one universal package contains no gateway defaults or packaging-time addre
 with zipfile.ZipFile(sys.argv[1]) as bundle:
  assert bundle.testzip() is None
  data=json.loads(bundle.read('manifest.json'))
- assert data['version']=='0.2.1'
+ assert data['version']=='0.3.0'
  assert 'default' not in data['configSchema']['properties']['gateway']
  assert 'default' not in data['configSchema']['properties']['adminKey']
  assert all(r['originConfig']=='gateway' and r['pathRegex'].startswith('^/') for r in data['network'])

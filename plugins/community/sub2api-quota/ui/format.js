@@ -1,5 +1,8 @@
 // Shared projections contain display data only, never upstream credentials.
 export const SNAPSHOT_KEY = "quota.snapshot.v1";
+export const REFRESH_KEY = "quota.refresh-seconds.v1";
+export const REFRESH_INTERVALS = [0, 5, 10, 30, 60];
+export function refreshInterval(value) { return REFRESH_INTERVALS.includes(value) ? value : 60; }
 export function gatewayURL(value) {
   let url = String(value ?? "").trim().replace(/\/+$/, "");
   if (!url.includes("://")) url = "http://" + url;
@@ -18,11 +21,16 @@ export function isoTime(value) {
   const ms = typeof value === "number" ? value * 1000 : Date.parse(value);
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
+export function windowStats(raw) {
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  if (!raw || typeof raw !== "object") return null;
+  return { tokens: count(raw.tokens), requests: count(raw.requests) };
+}
 export function quotaWindow(raw, now = Date.now()) {
   if (!raw || typeof raw !== "object") return null;
   const known = raw.utilization_unknown !== true && typeof raw.utilization === "number" && Number.isFinite(raw.utilization) && raw.utilization >= 0;
   const reset = isoTime(raw.resets_at) ?? (Number.isFinite(raw.remaining_seconds) && raw.remaining_seconds > 0 ? new Date(now + raw.remaining_seconds * 1000).toISOString() : null);
-  return { used: known ? raw.utilization : null, remaining: known ? Math.max(0, 100 - raw.utilization) : null, resetsAt: reset };
+  return { used: known ? raw.utilization : null, remaining: known ? Math.max(0, 100 - raw.utilization) : null, resetsAt: reset, stats: windowStats(raw.window_stats) };
 }
 export function usageWindows(data, now = Date.now()) {
   return { fiveHour: quotaWindow(data?.five_hour, now), sevenDay: quotaWindow(data?.seven_day, now) };

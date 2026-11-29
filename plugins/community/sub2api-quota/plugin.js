@@ -20,11 +20,24 @@ async function readReset(request, row) {
   const data = await request("GET", row.platform === "openai" ? `/openai/accounts/${row.id}/quota` : `/accounts/${row.id}/claude/reset-credits`);
   if (row.platform === "openai") {
     const windows = codexWindows(data);
-    for (const key of ["fiveHour", "sevenDay"]) if (windows[key]) row[key] = windows[key];
+    for (const key of ["fiveHour", "sevenDay"]) {
+      if (!windows[key]) continue;
+      // A quota probe has no local token totals. Keep them only for the same known window.
+      const previous = row[key];
+      if (windows[key].resetsAt && windows[key].resetsAt === previous?.resetsAt) windows[key].stats = previous.stats ?? null;
+      row[key] = windows[key];
+    }
     if (windows.fiveHour || windows.sevenDay) row.updatedAt = isoTime(data.fetched_at) ?? new Date().toISOString();
   }
   row.reset = resetSummary(row.platform, data);
   return row.reset;
+}
+function applyUsage(row, usage) {
+  if (!usage || typeof usage !== "object" || usage.error || usage.error_code) throw new Error("usage_failed");
+  Object.assign(row, usageWindows(usage), {
+    updatedAt: isoTime(usage.updated_at) ?? new Date().toISOString(),
+    checkedAt: new Date().toISOString(), error: null,
+  });
 }
 async function refresh(ctx, config, request, manual) {
   const snapshot = snapshotFor(ctx, config);
@@ -37,30 +50,28 @@ async function refresh(ctx, config, request, manual) {
     });
     snapshot.truncated = truncated;
     snapshot.error = null;
-    for (let start = 0; start < rows.length; start += 100) {
-      const batch = snapshot.accounts.slice(start, start + 100);
-      const data = await request("POST", "/accounts/usage/batch", { account_ids: batch.map(row => row.id), force: false });
-      if (!data.usage || typeof data.usage !== "object") throw new Error("invalid_response");
-      for (const row of batch) {
-        const usage = data.usage[String(row.id)];
-        row.error = data.errors?.[String(row.id)] || usage?.error || usage?.error_code || !usage ? "usage_failed" : null;
-        if (!row.error) {
-          Object.assign(row, usageWindows(usage));
-          row.updatedAt = isoTime(usage.updated_at) ?? new Date().toISOString();
+    if (manual) {
+      // Opening the page, its timer, and the refresh button share this read-only path.
+      // Sub2API decides cache freshness; automatic refresh never consumes reset credits.
+      await mapLimited(snapshot.accounts, 4, async row => {
+        try { applyUsage(row, await request("GET", `/accounts/${row.id}/usage?source=active`)); }
+        catch (error) { row.error = errorCode(error); }
+      });
+    } else {
+      for (let start = 0; start < rows.length; start += 100) {
+        const batch = snapshot.accounts.slice(start, start + 100);
+        const data = await request("POST", "/accounts/usage/batch", { account_ids: batch.map(row => row.id), force: false });
+        if (!data.usage || typeof data.usage !== "object") throw new Error("invalid_response");
+        for (const row of batch) {
+          try {
+            if (data.errors?.[String(row.id)]) throw new Error("usage_failed");
+            applyUsage(row, data.usage[String(row.id)]);
+          } catch (error) { row.error = errorCode(error); }
         }
+        storeSnapshot(ctx, snapshot);
       }
-      snapshot.updatedAt = new Date().toISOString();
-      storeSnapshot(ctx, snapshot);
     }
-    snapshot.updatedAt = new Date().toISOString();
-    storeSnapshot(ctx, snapshot);
-    // Periodic collection uses the batch cache. An explicit refresh also probes
-    // reset eligibility. Save the batch snapshot before those slower probes.
-    if (manual) await mapLimited(snapshot.accounts, 4, async row => {
-      if (!row.resetSupported) return;
-      try { await readReset(request, row); }
-      catch (error) { row.reset = { count: null, canReset: false, error: errorCode(error) }; }
-    });
+    snapshot.updatedAt = snapshot.checkedAt = new Date().toISOString();
     storeSnapshot(ctx, snapshot);
   } catch (error) {
     snapshot.error = errorCode(error);
@@ -69,6 +80,7 @@ async function refresh(ctx, config, request, manual) {
     throw new Error(snapshot.error);
   }
 }
+
 function upsertAccount(snapshot, row) {
   const index = snapshot.accounts.findIndex(item => item.id === row.id);
   if (index < 0) snapshot.accounts.push(row); else snapshot.accounts[index] = row;
@@ -86,7 +98,7 @@ async function inspect(ctx, config, request, input) {
   const snapshot = snapshotFor(ctx, config);
   try {
     const data = await request("GET", `/accounts/${row.id}/usage?source=active`);
-    Object.assign(row, usageWindows(data), { updatedAt: isoTime(data.updated_at) ?? new Date().toISOString(), error: data.error || data.error_code ? "usage_failed" : null });
+    applyUsage(row, data);
     await readReset(request, row);
   } catch (error) { row.reset = { count: null, canReset: false, error: errorCode(error) }; }
   const guard = read(ctx, `reset.guard.${row.id}`);
@@ -143,7 +155,7 @@ async function reset(ctx, config, request, input) {
   storeSnapshot(ctx, snapshot);
   try {
     const usage = await request("GET", `/accounts/${id}/usage?source=active&force=true`);
-    Object.assign(row, usageWindows(usage), { updatedAt: isoTime(usage.updated_at) ?? new Date().toISOString(), error: usage.error || usage.error_code ? "usage_failed" : null });
+    applyUsage(row, usage);
     await readReset(request, row);
   } catch { row.error = "refresh_failed"; }
   storeSnapshot(ctx, snapshot);
