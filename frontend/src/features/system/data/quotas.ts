@@ -974,6 +974,13 @@ export type ProviderQuotaChannel = {
         quotaData: ProviderOllamaQuotaData;
       };
     }
+  | {
+      // Mistral's payload lives per key under apiKeyQuotas; the channel-level data is only the common shape.
+      type: 'mistral_studio' | 'mistral_vibe';
+      quotaStatus: {
+        quotaData: ProviderQuotaDataCommon;
+      };
+    }
 );
 
 type ProviderQuotaStatusNode = {
@@ -1293,6 +1300,13 @@ function parseChannelNode(node: QueryChannelNodeWithQuota): ProviderQuotaChannel
       ...base,
       type: node.type as 'ollama' | 'ollama_anthropic',
       quotaStatus: { ...base.quotaStatus, quotaData: node.providerQuotaStatus.quotaData as ProviderOllamaQuotaData },
+    };
+  }
+  if (node.type === 'mistral_studio' || node.type === 'mistral_vibe') {
+    return {
+      ...base,
+      type: node.type,
+      quotaStatus: { ...base.quotaStatus, quotaData: quotaStatus.quotaData as ProviderQuotaDataCommon },
     };
   }
   return {

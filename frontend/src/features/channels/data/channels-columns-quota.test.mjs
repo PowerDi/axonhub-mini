@@ -670,3 +670,12 @@ test('default fixed column widths fit a 1120px desktop content area without mixi
   assert.ok(total <= 1120, `default columns require ${total}px, exceeding desktop content width`);
   assert.ok(total >= 1100, 'the guard must count all visible columns');
 });
+
+test('quota cell renders exhausted status instead of unavailable for zero-limit exhausted channels', () => {
+  const columnsSource = read('features/channels/components/channels-columns.tsx');
+  assert.match(
+    columnsSource,
+    /if \(balances\.length === 0 && allLimits\.length === 0\) \{[\s\S]*?if \(quotaStatus\.status === 'exhausted'\)[\s\S]*?t\('quota\.status\.exhausted'\)[\s\S]*?t\('quota\.label\.unavailable'\)/,
+    'zero-limit exhausted channels (e.g. Mistral Studio free orgs) should show exhausted rather than unavailable'
+  );
+});

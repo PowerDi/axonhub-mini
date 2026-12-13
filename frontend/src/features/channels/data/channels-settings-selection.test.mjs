@@ -50,9 +50,20 @@ test('every settings selection block in channels.ts requests quotaRoutingMode', 
   );
 });
 
+test('channel summaries keep quota routing and Realtime endpoint details', () => {
+  const summary = extractSettingsBlocks().find(({ name }) => name === 'ALL_CHANNEL_SUMMARYS_QUERY');
+  assert.ok(summary);
+  const realtime = summary.body.match(/\brealtime\s*\{([^}]*)\}/)?.[1];
+  assert.ok(realtime);
+  for (const field of ['enabled', 'protocol', 'baseURL']) {
+    assert.match(realtime, new RegExp(`\\b${field}\\b`));
+  }
+});
+
 test('full settings selections return both mini policies and beta12 retry/key settings', () => {
-  // Column-only projections intentionally omit editor settings; edit dialogs fetch full detail.
-  const fullBlocks = extractSettingsBlocks().filter(({ name }) => !['CHANNEL_QUERY_ROUTING_STATUS_SELECTION', 'CHANNEL_QUERY_PROXY_SELECTION'].includes(name));
+  // Column and summary queries only fetch display settings. Editors fetch full detail.
+  const projections = ['CHANNEL_QUERY_ROUTING_STATUS_SELECTION', 'CHANNEL_QUERY_PROXY_SELECTION', 'ALL_CHANNEL_SUMMARYS_QUERY'];
+  const fullBlocks = extractSettingsBlocks().filter(({ name }) => !projections.includes(name));
   assert.ok(fullBlocks.length > 0);
   for (const field of ['modelApiFormatPolicies', 'allow', 'exclude', 'hammerRetry', 'reasoningFilter', 'maxSingleChannelRetries', 'responseTimeout', 'apiKeyStrategy', 'apiKeyRoundRobinSwitchAfter']) {
     const missing = fullBlocks.filter(({ body }) => !new RegExp(`\\b${field}\\b`).test(body));

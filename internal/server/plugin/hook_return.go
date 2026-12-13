@@ -9,6 +9,11 @@ import (
 	jsonpatch "github.com/evanphx/json-patch/v5"
 )
 
+// hookPatchCopyLimit bounds how much a JSON Patch return may accumulate through
+// copy and move operations. It is a return-value guard: without it a small patch
+// array could duplicate a large message list many times over.
+const hookPatchCopyLimit = 2 << 20
+
 // applyHookReturn always applies patches to the untouched pre-call JSON.
 func applyHookReturn(before, value json.RawMessage) (json.RawMessage, error) {
 	value = bytes.TrimSpace(value)
@@ -39,7 +44,7 @@ func applyHookReturn(before, value json.RawMessage) (json.RawMessage, error) {
 		}
 		options := jsonpatch.NewApplyOptions()
 		options.SupportNegativeIndices = false
-		options.AccumulatedCopySizeLimit = hookInputLimit
+		options.AccumulatedCopySizeLimit = hookPatchCopyLimit
 		value, err = patch.ApplyWithOptions(before, options)
 		if err != nil {
 			return nil, err

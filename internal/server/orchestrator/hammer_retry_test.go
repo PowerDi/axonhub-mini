@@ -226,14 +226,27 @@ func TestHammerStateResetsOnChannelSwitch(t *testing.T) {
 	assert.Equal(t, 4, outbound.state.HammerAttempts)
 	assert.False(t, outbound.state.HammerStartedAt.IsZero())
 
+	// Image pruning only affects one attempt. A retry retains the channel
+	// budget and the request-wide reasoning recovery flag.
+	outbound.state.CurrentCandidate.Models = []biz.ChannelModelEntry{{ActualModel: "test-model"}}
+	outbound.state.SkipRequestBodyPassThrough = true
+	outbound.state.ReasoningStripped = true
+	require.NoError(t, outbound.PrepareForRetry(t.Context()))
+	assert.False(t, outbound.state.SkipRequestBodyPassThrough)
+	assert.True(t, outbound.state.ReasoningStripped)
+	assert.Equal(t, 4, outbound.state.HammerAttempts)
+
 	// Set up a second candidate so NextChannel has somewhere to go, then
 	// switch — the hammer budget must reset.
 	outbound.state.ChannelModelsCandidates = []*ChannelModelsCandidate{
 		outbound.state.CurrentCandidate,
 		newHammerOutbound(&objects.ChannelHammerRetry{MaxRetries: hammerIntPtr(5)}).state.CurrentCandidate,
 	}
+	outbound.state.SkipRequestBodyPassThrough = true
 	err := outbound.NextChannel(context.Background())
 	require.NoError(t, err)
+	assert.False(t, outbound.state.SkipRequestBodyPassThrough)
+	assert.True(t, outbound.state.ReasoningStripped)
 	assert.Zero(t, outbound.state.HammerAttempts)
 	assert.True(t, outbound.state.HammerStartedAt.IsZero())
 	assert.Zero(t, outbound.state.HammerConsecutiveHardFails)

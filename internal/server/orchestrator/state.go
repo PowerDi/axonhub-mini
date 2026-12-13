@@ -123,6 +123,12 @@ type PersistenceState struct {
 	// flag stays set because the signed credential is rejected by every account.
 	// It is per-request (not per-channel), so NextChannel must NOT reset it.
 	ReasoningStripped bool
+
+	// SkipRequestBodyPassThrough is set when a channel transform option rewrote the
+	// outbound request messages (e.g. historical image pruning), preventing raw body
+	// pass-through from restoring the unpruned inbound payload.
+	SkipRequestBodyPassThrough bool
+
 	// PluginOverloaded is set when an onAttempt hook cannot borrow a runtime.
 	// HasMoreChannels returns false while it is set, so the pipeline does not switch channels.
 	PluginOverloaded bool

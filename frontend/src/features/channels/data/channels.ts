@@ -152,6 +152,8 @@ const CREATE_CHANNEL_MUTATION = `
           forceArrayStop
           replaceDeveloperRoleWithSystem
           reasoningEffortMapping { from to }
+          maxImages
+          imagePruneBatchSize
         }
         passThroughUserAgent
         preferResponsesWebSocket
@@ -283,6 +285,8 @@ const DUPLICATE_CHANNEL_MUTATION = `
           forceArrayStop
           replaceDeveloperRoleWithSystem
           reasoningEffortMapping { from to }
+          maxImages
+          imagePruneBatchSize
         }
         passThroughUserAgent
         preferResponsesWebSocket
@@ -414,6 +418,8 @@ const BULK_CREATE_CHANNELS_MUTATION = `
           forceArrayStop
           replaceDeveloperRoleWithSystem
           reasoningEffortMapping { from to }
+          maxImages
+          imagePruneBatchSize
         }
         passThroughUserAgent
         preferResponsesWebSocket
@@ -544,6 +550,8 @@ const CHANNEL_FIELDS_FRAGMENT = `
           forceArrayStop
           replaceDeveloperRoleWithSystem
           reasoningEffortMapping { from to }
+          maxImages
+          imagePruneBatchSize
         }
         passThroughUserAgent
         preferResponsesWebSocket
@@ -820,6 +828,8 @@ const BULK_IMPORT_CHANNELS_MUTATION = `
             forceArrayStop
             replaceDeveloperRoleWithSystem
             reasoningEffortMapping { from to }
+            maxImages
+            imagePruneBatchSize
           }
           passThroughUserAgent
           preferResponsesWebSocket
@@ -1092,6 +1102,8 @@ const BULK_UPDATE_CHANNEL_ORDERING_MUTATION = `
             forceArrayStop
             replaceDeveloperRoleWithSystem
             reasoningEffortMapping { from to }
+            maxImages
+            imagePruneBatchSize
           }
           passThroughUserAgent
           preferResponsesWebSocket
@@ -1144,6 +1156,14 @@ const ALL_CHANNEL_SUMMARYS_QUERY = `
       baseURL
       orderingWeight
       tags
+      settings {
+        quotaRoutingMode
+        realtime {
+          enabled
+          protocol
+          baseURL
+        }
+      }
       endpoints {
         apiFormat
         path
@@ -1434,6 +1454,8 @@ const CHANNEL_QUERY_FULL_NODE_SELECTION = `
               forceArrayStop
               replaceDeveloperRoleWithSystem
               reasoningEffortMapping { from to }
+              maxImages
+              imagePruneBatchSize
             }
             passThroughUserAgent
             preferResponsesWebSocket
@@ -1854,6 +1876,7 @@ export function useCreateChannel() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['channels'] });
       queryClient.invalidateQueries({ queryKey: ['allChannelTags'] });
+      queryClient.invalidateQueries({ queryKey: ['allChannelSummarys'] });
       toast.success(t('channels.messages.createSuccess'));
     },
     onError: (error) => {
@@ -1875,6 +1898,7 @@ export function useDuplicateChannel() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['channels'] });
       queryClient.invalidateQueries({ queryKey: ['allChannelTags'] });
+      queryClient.invalidateQueries({ queryKey: ['allChannelSummarys'] });
       toast.success(t('common.success.duplicated'));
     },
     onError: (error) => {
@@ -1916,6 +1940,7 @@ export function useBulkCreateChannels() {
     onSuccess: (channels) => {
       queryClient.invalidateQueries({ queryKey: ['channels'] });
       queryClient.invalidateQueries({ queryKey: ['allChannelTags'] });
+      queryClient.invalidateQueries({ queryKey: ['allChannelSummarys'] });
       toast.success(t('channels.messages.batchCreateSuccess', { count: channels.length }));
     },
   });
@@ -1981,6 +2006,7 @@ export function useUpdateChannel() {
       queryClient.invalidateQueries({ queryKey: ['channels'] });
       queryClient.invalidateQueries({ queryKey: ['allChannelTags'] });
       queryClient.invalidateQueries({ queryKey: ['channel', data.id] });
+      queryClient.invalidateQueries({ queryKey: ['allChannelSummarys'] });
       toast.success(t('channels.messages.updateSuccess'));
     },
     onError: (error) => {
@@ -2045,6 +2071,7 @@ export function useUpdateChannelSettings() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['channels'] });
       queryClient.invalidateQueries({ queryKey: ['channel', data.id] });
+      queryClient.invalidateQueries({ queryKey: ['allChannelSummarys'] });
       queryClient.invalidateQueries({ queryKey: ['provider-quotas'] });
     },
     onError: (error) => {
@@ -2070,6 +2097,7 @@ export function useSaveChannelEndpoints() {
     },
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['channels'] });
+      queryClient.invalidateQueries({ queryKey: ['allChannelSummarys'] });
       queryClient.invalidateQueries({ queryKey: ['channel', variables.channelID] });
       toast.success(t('channels.messages.updateSuccess'));
     },
@@ -2500,6 +2528,7 @@ export function useBulkImportChannels() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['channels'] });
       queryClient.invalidateQueries({ queryKey: ['allChannelTags'] });
+      queryClient.invalidateQueries({ queryKey: ['allChannelSummarys'] });
 
       if (data.success) {
         toast.success(
@@ -2700,6 +2729,7 @@ export function useSyncChannelModels() {
           })
         : undefined;
       queryClient.invalidateQueries({ queryKey: ['channels'] });
+      queryClient.invalidateQueries({ queryKey: ['allChannelSummarys'] });
       toast.success(t('channels.messages.syncModelsSuccess'), { description });
     },
   });

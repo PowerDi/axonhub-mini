@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
+import { isMistralChannelType, sumMistralCurrencyBars } from './mistral-quota.ts';
 
 const read = (path) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
 const quotas = read('features/system/data/quotas.ts');
@@ -13,15 +14,39 @@ const fixture = (type, quotaData = {}) => ({ id: '1', name: 'quota fixture', typ
   providerQuotaStatus: { status: 'available', ready: true, nextResetAt: null, quotaData, providerType: type },
 });
 
+function loadPercentage() {
+  // Execute the production percentage function, not a copy of its calculation.
+  const percentageSource = badges.match(/function getChannelPercentage\([\s\S]*?\n\}/)[0];
+  const code = ts.transpileModule(percentageSource, { compilerOptions: { target: ts.ScriptTarget.ES2023 } }).outputText;
+  return new Function('isMistralChannelType', 'sumMistralCurrencyBars', `${code}; return getChannelPercentage;`)(
+    isMistralChannelType, sumMistralCurrencyBars
+  );
+}
+const percentage = loadPercentage();
+
+test('Mistral channel types share the quota provider but keep their own monthly battery', () => {
+  for (const type of ['mistral_studio', 'mistral_vibe']) {
+    const node = fixture(type, {
+      _api_key_quotas: [{
+        ref: 'test', index: 1, status: 'available', ready: true, disabled: false, quotaDisabled: false,
+        quotaData: {
+          currency: 'USD',
+          _limits: [{ type: 'token', window: 'monthly', status: 'available', usageRatio: 0.25, periodCost: 5, periodQuota: 20 }],
+        },
+      }],
+    });
+    node.providerQuotaStatus.providerType = 'mistral';
+    const parsed = parseChannelNode(node);
+    assert.equal(parsed.type, type);
+    assert.equal(percentage(parsed), 25);
+  }
+});
+
 test('xAI subscription parsing preserves plan, billing windows and battery percentage', () => {
   const quotaData = { plan_type: 'SuperGrok', billing: { weekly: { usage_percent: 35 }, monthly: { usage_percent: 65 } } };
   const parsed = parseChannelNode(fixture('xai_subscription', quotaData));
   assert.equal(parsed.type, 'xai_subscription');
   assert.deepEqual(parsed.quotaStatus.quotaData, quotaData);
-  // Execute the production percentage function, not a copy of its calculation.
-  const percentageSource = badges.match(/function getChannelPercentage\([\s\S]*?\n\}/)[0];
-  const code = ts.transpileModule(percentageSource, { compilerOptions: { target: ts.ScriptTarget.ES2023 } }).outputText;
-  const percentage = new Function(`${code}; return getChannelPercentage;`)();
   assert.equal(percentage(parsed), 65);
 });
 
