@@ -9,10 +9,10 @@ This file provides guidance to AI coding assistants when working with code in th
 1. Do NOT run lint or build commands unless explicitly requested by the user.
 2. Do NOT restart the development server — it's already started and managed.
 3. All summary files should be stored in `.agent/summary` directory if available.
-4. Limit code changes to the smallest feature explicitly confirmed by the user for the current conversation. Do not bundle unrelated refactors, optimizations, formatting changes, or fixes.
-5. If investigation or review reveals another issue, report it to the user and obtain separate explicit approval before modifying it.
-6. Before editing code, first perform read-only investigation, then propose changes numbered `T0` through `TN` by file, not by execution step. Each entry must identify the concrete file path, the affected module/function, and a brief change description. Group all changes to the same file into one entry. Wait for the user's explicit confirmation before implementing the changes; read-only investigation does not require prior confirmation.
-7. Refining implementation details within approved files and scope does not require renewed confirmation. If additional files or changes beyond the approved scope are needed, explain why, update the proposal, and obtain confirmation before proceeding with those changes.
+4. Limit code changes to the smallest scope needed to fulfill the user's request. Do not bundle unrelated refactors, optimizations, formatting changes, or fixes.
+5. If investigation or review reveals an unrelated issue, report it separately and leave it outside the current task.
+6. Before editing code, first perform read-only investigation, then briefly explain the proposed changes in a format appropriate to the task. After presenting the plan, stop and wait for the user's instruction to implement it. Presenting a plan does not authorize implementation.
+7. Once the user authorizes implementation, refinements and additional files needed within the agreed scope do not require repeated per-file confirmation. Explain adjustments as needed, and leave unrelated features or fixes outside the task.
 
 ## 本地项目背景
 
