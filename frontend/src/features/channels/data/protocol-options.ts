@@ -7,6 +7,11 @@ type ProtocolEndpoint = {
   readonly apiFormat?: string | null;
 };
 
+export function getCreateChannelEndpoints(channelType: ChannelType, includeGeminiEndpoint: boolean): ChannelEndpoint[] {
+  if (channelType !== 'openai_multiprotocol' || !includeGeminiEndpoint) return [];
+  return [{ apiFormat: 'gemini/contents' }];
+}
+
 export function getAvailableProtocolFormats(
   defaultEndpoints: readonly ProtocolEndpoint[],
   endpoints: readonly ProtocolEndpoint[]

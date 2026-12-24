@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
   buildCodexResponsesEndpoints,
   getApiFormatsForProvider,
+  getCreateChannelEndpoints,
   getAvailableProtocolFormats,
   getModelProtocolValidationFormats,
   getChannelTypeForApiFormat,
@@ -46,6 +47,13 @@ const channelConfigs = {
 };
 
 const configs = { providerConfigs, channelConfigs };
+
+test('new OpenAI multiprotocol channels optionally prefill one Gemini Contents endpoint', () => {
+  assert.deepEqual(getCreateChannelEndpoints('openai_multiprotocol', true), [{ apiFormat: 'gemini/contents' }]);
+  assert.deepEqual(getCreateChannelEndpoints('openai_multiprotocol', false), []);
+  assert.deepEqual(getCreateChannelEndpoints('openai', true), []);
+});
+
 
 test('Realtime protocol selection belongs to provider configuration, never custom endpoints', () => {
   assert.ok(getApiFormatsForProvider('openai', configs).includes('openai/realtime-ws'));

@@ -5,9 +5,23 @@ import (
 
 	"github.com/samber/lo"
 
+	"github.com/looplj/axonhub/internal/ent/channel"
 	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/llm"
 )
+
+// candidateSupportsGoogleNativeTools checks the actual first outbound format.
+// A later retry entry using Gemini does not make the initial attempt native.
+func candidateSupportsGoogleNativeTools(candidate *ChannelModelsCandidate, req *llm.Request) bool {
+	if candidate == nil || candidate.Channel == nil || candidate.Channel.Channel == nil {
+		return false
+	}
+	if candidate.Channel.Type != channel.TypeOpenaiMultiprotocol {
+		return candidate.Channel.Type.SupportsGoogleNativeTools()
+	}
+	format, usable := apiFormatForEntry(candidate, 0, req)
+	return usable && format == llm.APIFormatGeminiContents.String()
+}
 
 // GoogleNativeToolsSelector is a decorator that prioritizes candidates supporting Google native tools.
 // When a request contains Google native tools (google_search, google_url_context, google_code_execution),
@@ -36,8 +50,8 @@ func (s *GoogleNativeToolsSelector) Select(ctx context.Context, req *llm.Request
 	}
 
 	// Filter: keep only candidates whose channels support Google native tools
-	compatible := lo.Filter(candidates, func(c *ChannelModelsCandidate, _ int) bool {
-		return c.Channel.Type.SupportsGoogleNativeTools()
+	compatible := lo.Filter(candidates, func(candidate *ChannelModelsCandidate, _ int) bool {
+		return candidateSupportsGoogleNativeTools(candidate, req)
 	})
 
 	if len(compatible) > 0 {

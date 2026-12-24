@@ -2,9 +2,11 @@ package biz
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -12,16 +14,15 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/looplj/axonhub/internal/ent"
+	"github.com/looplj/axonhub/internal/ent/channel"
 	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/internal/objects"
 	"github.com/looplj/axonhub/llm"
 	"github.com/looplj/axonhub/llm/httpclient"
+	"github.com/looplj/axonhub/llm/transformer/gemini"
 )
 
-// detectableEndpointAPIFormats is the ordered set of protocol surfaces the
-// endpoint detector probes. Only these three formats are auto-detected: if a
-// channel speaks all of them it can relay virtually every client protocol
-// without lossy transformations.
+// detectableEndpointAPIFormats is the base set probed for all channels.
 var detectableEndpointAPIFormats = []string{
 	llm.APIFormatOpenAIChatCompletion.String(),
 	llm.APIFormatOpenAIResponse.String(),
@@ -65,10 +66,8 @@ type DetectChannelEndpointsPayload struct {
 	Endpoints []DetectedChannelEndpoint `json:"endpoints"`
 }
 
-// DetectChannelEndpoints probes the channel upstream for the three supported
-// relay protocols (chat completions, responses and messages) and reports which
-// ones the upstream actually exposes. It never mutates the channel; callers
-// decide whether to persist the detected endpoints.
+// DetectChannelEndpoints checks relay protocols without mutating the channel.
+// OpenAI multiprotocol channels can also opt in to Gemini Contents.
 func (svc *ChannelService) DetectChannelEndpoints(
 	ctx context.Context,
 	input DetectChannelEndpointsInput,
@@ -96,10 +95,15 @@ func (svc *ChannelService) DetectChannelEndpoints(
 
 	model := resolveEndpointDetectModel(entity, input.Model)
 
-	results := make([]DetectedChannelEndpoint, len(detectableEndpointAPIFormats))
+	formats := detectableEndpointAPIFormats
+	if entity.Type == channel.TypeOpenaiMultiprotocol {
+		formats = append(slices.Clone(formats), llm.APIFormatGeminiContents.String())
+	}
+
+	results := make([]DetectedChannelEndpoint, len(formats))
 	var wg sync.WaitGroup
 
-	for i, apiFormat := range detectableEndpointAPIFormats {
+	for i, apiFormat := range formats {
 		wg.Add(1)
 
 		go func(index int, format string) {
@@ -117,7 +121,15 @@ func (svc *ChannelService) DetectChannelEndpoints(
 				}
 			}()
 
-			results[index] = svc.detectChannelEndpoint(ctx, entity, ch, format, model)
+			probeModel := model
+			if format == llm.APIFormatGeminiContents.String() {
+				probeModel = resolveGeminiEndpointDetectModel(entity, input.Model)
+				if probeModel == "" {
+					results[index] = DetectedChannelEndpoint{APIFormat: format, Reason: endpointDetectReasonInvalid}
+					return
+				}
+			}
+			results[index] = svc.detectChannelEndpoint(ctx, entity, ch, format, probeModel)
 		}(i, apiFormat)
 	}
 
@@ -127,8 +139,7 @@ func (svc *ChannelService) DetectChannelEndpoints(
 }
 
 // detectChannelEndpoint probes a single api_format and classifies the result.
-// A route is considered supported unless the upstream clearly reports that the
-// path does not exist (404/405) or cannot be reached at all.
+// Gemini requires a successful native response before suggesting an endpoint.
 func (svc *ChannelService) detectChannelEndpoint(
 	ctx context.Context,
 	entity *ent.Channel,
@@ -176,9 +187,20 @@ func (svc *ChannelService) detectChannelEndpoint(
 	}
 
 	resp, err := ch.HTTPClient.Do(probeCtx, httpReq)
+	strictGemini := apiFormat == llm.APIFormatGeminiContents.String()
 	if err == nil {
-		result.Supported = true
 		result.StatusCode = resp.StatusCode
+		if strictGemini {
+			var body gemini.GenerateContentResponse
+			if resp.StatusCode < 200 || resp.StatusCode >= 300 || json.Unmarshal(resp.Body, &body) != nil ||
+				!lo.ContainsBy(body.Candidates, func(candidate *gemini.Candidate) bool {
+					return candidate != nil && (candidate.FinishReason != "" || (candidate.Content != nil && len(candidate.Content.Parts) > 0))
+				}) {
+				result.Reason = endpointDetectReasonInvalid
+				return result
+			}
+		}
+		result.Supported = true
 		result.Reason = endpointDetectReasonSupported
 
 		return result
@@ -202,10 +224,12 @@ func (svc *ChannelService) detectChannelEndpoint(
 	case httpErr.StatusCode == http.StatusUnauthorized || httpErr.StatusCode == http.StatusForbidden:
 		result.Reason = endpointDetectReasonAuthError
 	case httpErr.StatusCode == http.StatusTooManyRequests:
-		result.Supported = true
+		result.Supported = !strictGemini
 		result.Reason = endpointDetectReasonRateLimited
 	case httpErr.StatusCode >= http.StatusInternalServerError:
 		result.Reason = endpointDetectReasonServerError
+	case strictGemini:
+		result.Reason = endpointDetectReasonInvalid
 	default:
 		// Any other client error (400/422/...) means the route exists and the
 		// upstream rejected the probe payload, so the protocol is available.
@@ -226,6 +250,28 @@ func buildEndpointDetectRequest(model string) *llm.Request {
 		MaxCompletionTokens: lo.ToPtr(int64(1)),
 		Stream:              lo.ToPtr(false),
 	}
+}
+
+func resolveGeminiEndpointDetectModel(entity *ent.Channel, requested *string) string {
+	if requested != nil {
+		if model := strings.TrimSpace(*requested); model != "" {
+			return model
+		}
+	}
+
+	isGeminiModel := func(model string) bool {
+		name := strings.ToLower(model[strings.LastIndex(model, "/")+1:])
+		return strings.HasPrefix(name, "gemini-")
+	}
+	if model := strings.TrimSpace(entity.DefaultTestModel); isGeminiModel(model) {
+		return model
+	}
+	for _, model := range entity.SupportedModels {
+		if model = strings.TrimSpace(model); isGeminiModel(model) {
+			return model
+		}
+	}
+	return ""
 }
 
 // resolveEndpointDetectModel picks the model used for probing, preferring an

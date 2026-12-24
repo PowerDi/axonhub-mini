@@ -106,6 +106,7 @@ import {
   translateLegacyResponsesModelPolicies,
   translateLegacyCodexModelProtocols,
   getModelProtocolsForApiFormat,
+  getCreateChannelEndpoints,
 } from '../data/protocol-options';
 import {
   Channel,
@@ -898,6 +899,7 @@ export function ChannelsActionDialog({
   const initialCodexResponses = useMemo(() => getCodexResponsesWebSocketState(initialRow), [initialRow]);
   const [codexResponsesWebSocket, setCodexResponsesWebSocket] = useState(initialCodexResponses.enabled);
   const [preferResponsesWebSocket, setPreferResponsesWebSocket] = useState<boolean>();
+  const [includeGeminiNativeEndpoint, setIncludeGeminiNativeEndpoint] = useState(true);
   const [useGeminiVertex, setUseGeminiVertex] = useState(() => {
     if (initialRow) {
       return initialRow.type === 'gemini_vertex';
@@ -955,6 +957,7 @@ export function ChannelsActionDialog({
       codexThirdPartyBaseURLRef.current = '';
       setCodexResponsesWebSocket(initialCodexResponses.enabled);
       setPreferResponsesWebSocket(undefined);
+      setIncludeGeminiNativeEndpoint(true);
       setXaiSSOToken('');
     }
   }, [open, resetCodexOAuth, resetClaudecodeOAuth, resetAntigravityOAuth, resetXaiOAuth, initialCodexResponses.enabled]);
@@ -1228,6 +1231,7 @@ export function ChannelsActionDialog({
     realtimeClientEventsPerSecond,
     responsesTransport,
     codexResponsesWebSocket,
+    includeGeminiNativeEndpoint,
     preferResponsesWebSocket,
     useGeminiVertex,
     useAnthropicAws,
@@ -1909,6 +1913,9 @@ export function ChannelsActionDialog({
               authMode,
             })
           : credentials,
+        ...(!initialRow && valuesForSubmit.type === 'openai_multiprotocol'
+          ? { endpoints: getCreateChannelEndpoints(valuesForSubmit.type, includeGeminiNativeEndpoint) }
+          : {}),
       };
       // The Command Code / Ollama quota cookie is a browser-session credential
       // that only belongs on its own channel type. Never let a
@@ -2539,6 +2546,7 @@ export function ChannelsActionDialog({
     setPassThroughUserAgent(initialRow?.settings?.passThroughUserAgent ?? null);
     setPassThroughBody(initialRow?.settings?.passThroughBody ?? null);
     setPreferResponsesWebSocket(undefined);
+    setIncludeGeminiNativeEndpoint(true);
     setQuotaRoutingMode(recallQuotaRoutingMode(initialRow?.settings));
     setRetryableStatusCodesText(formatRetryableStatusCodes(initialRow?.settings?.retryableStatusCodes));
     setRetryableErrorPatternsText(formatRetryableErrorPatterns(initialRow?.settings?.retryableErrorPatterns));
@@ -2736,9 +2744,21 @@ export function ChannelsActionDialog({
                                 </div>
                               )}
                               {selectedProvider === 'openai_multiprotocol' && (
-                                <p className='text-muted-foreground mt-1 text-xs'>
-                                  {t('channels.dialogs.fields.apiFormat.openaiMultiprotocol.description')}
-                                </p>
+                                <div className='mt-1 space-y-2'>
+                                  <p className='text-muted-foreground text-xs'>
+                                    {t('channels.dialogs.fields.apiFormat.openaiMultiprotocol.description')}
+                                  </p>
+                                  {!isEdit && !isDuplicate && (
+                                    <label className='flex cursor-pointer items-center gap-2 text-xs'>
+                                      <Checkbox
+                                        checked={includeGeminiNativeEndpoint}
+                                        onCheckedChange={(checked) => setIncludeGeminiNativeEndpoint(checked === true)}
+                                        data-testid='openai-multiprotocol-gemini-endpoint'
+                                      />
+                                      <span>{t('channels.dialogs.fields.apiFormat.openaiMultiprotocol.geminiEndpoint')}</span>
+                                    </label>
+                                  )}
+                                </div>
                               )}
                             </div>
                           </FormItem>

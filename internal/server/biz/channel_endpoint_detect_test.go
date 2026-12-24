@@ -48,6 +48,117 @@ func newEndpointDetectTestChannel(t *testing.T, ctx context.Context, client *ent
 	return ch
 }
 
+func TestDetectChannelEndpoints_UsesSupportedGeminiModel(t *testing.T) {
+	svc, client := setupTestChannelService(t)
+	defer client.Close()
+	ctx := authz.WithTestBypass(ent.NewContext(context.Background(), client))
+
+	var geminiPath string
+	transport := &endpointDetectTransport{
+		responder: func(req *http.Request) (*http.Response, error) {
+			if strings.Contains(req.URL.Path, "/models/") {
+				geminiPath = req.URL.Path
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"candidates":[{"content":{"parts":[{"text":"pong"}]}}]}`)),
+				}, nil
+			}
+			return &http.Response{
+				StatusCode: http.StatusBadRequest,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"error":{"message":"invalid request"}}`)),
+			}, nil
+		},
+	}
+	svc.httpClient = httpclient.NewHttpClientWithClient(&http.Client{Transport: transport})
+
+	ch := newEndpointDetectTestChannel(t, ctx, client, "https://upstream.example/v1")
+	_, err := client.Channel.UpdateOneID(ch.ID).SetType(channel.TypeOpenaiMultiprotocol).SetSupportedModels([]string{"gpt-4o-mini", "gemini-2.5-flash"}).Save(ctx)
+	require.NoError(t, err)
+
+	payload, err := svc.DetectChannelEndpoints(ctx, DetectChannelEndpointsInput{ChannelID: objects.GUID{Type: "Channel", ID: ch.ID}})
+	require.NoError(t, err)
+	require.Contains(t, geminiPath, "/models/gemini-2.5-flash:generateContent")
+	geminiSupported := false
+	for _, endpoint := range payload.Endpoints {
+		if endpoint.APIFormat == "gemini/contents" {
+			geminiSupported = endpoint.Supported
+		}
+	}
+	require.True(t, geminiSupported)
+}
+
+func TestDetectChannelEndpoints_DoesNotProbeGeminiWithoutGeminiModel(t *testing.T) {
+	svc, client := setupTestChannelService(t)
+	defer client.Close()
+	ctx := authz.WithTestBypass(ent.NewContext(context.Background(), client))
+
+	transport := &endpointDetectTransport{
+		responder: func(req *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusBadRequest, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+		},
+	}
+	svc.httpClient = httpclient.NewHttpClientWithClient(&http.Client{Transport: transport})
+	ch := newEndpointDetectTestChannel(t, ctx, client, "https://upstream.example/v1")
+	_, err := client.Channel.UpdateOneID(ch.ID).SetType(channel.TypeOpenaiMultiprotocol).Save(ctx)
+	require.NoError(t, err)
+
+	payload, err := svc.DetectChannelEndpoints(ctx, DetectChannelEndpointsInput{ChannelID: objects.GUID{Type: "Channel", ID: ch.ID}})
+	require.NoError(t, err)
+	var geminiResult *DetectedChannelEndpoint
+	for i := range payload.Endpoints {
+		if payload.Endpoints[i].APIFormat == "gemini/contents" {
+			geminiResult = &payload.Endpoints[i]
+		}
+	}
+	require.NotNil(t, geminiResult)
+	require.False(t, geminiResult.Supported)
+	require.Equal(t, endpointDetectReasonInvalid, geminiResult.Reason)
+	require.Len(t, transport.requests, 3)
+}
+
+func TestDetectChannelEndpoints_GeminiRequiresNativeSuccess(t *testing.T) {
+	svc, client := setupTestChannelService(t)
+	defer client.Close()
+	ctx := authz.WithTestBypass(ent.NewContext(context.Background(), client))
+
+	ch := newEndpointDetectTestChannel(t, ctx, client, "https://upstream.example")
+	_, err := client.Channel.UpdateOneID(ch.ID).SetType(channel.TypeOpenaiMultiprotocol).Save(ctx)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name, body, reason string
+		status             int
+	}{
+		{"empty candidate", `{"candidates":[{}]}`, endpointDetectReasonInvalid, http.StatusOK},
+		{"other protocol", `{"choices":[{"message":{"content":"pong"}}]}`, endpointDetectReasonInvalid, http.StatusOK},
+		{"unsupported model", `{"error":{"message":"model not supported"}}`, endpointDetectReasonInvalid, http.StatusBadRequest},
+		{"auth", `{}`, endpointDetectReasonAuthError, http.StatusUnauthorized},
+		{"rate limited", `{}`, endpointDetectReasonRateLimited, http.StatusTooManyRequests},
+		{"missing", `{}`, endpointDetectReasonNotFound, http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			transport := &endpointDetectTransport{responder: func(req *http.Request) (*http.Response, error) {
+				status, body := http.StatusOK, `{}`
+				if strings.HasSuffix(req.URL.Path, "/models/gemini-explicit:generateContent") {
+					status, body = tc.status, tc.body
+				}
+				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
+			}}
+			svc.httpClient = httpclient.NewHttpClientWithClient(&http.Client{Transport: transport})
+			model := "gemini-explicit"
+			payload, err := svc.DetectChannelEndpoints(ctx, DetectChannelEndpointsInput{
+				ChannelID: objects.GUID{Type: "Channel", ID: ch.ID}, Model: &model,
+			})
+			require.NoError(t, err)
+			require.Contains(t, payload.Endpoints, DetectedChannelEndpoint{
+				APIFormat: "gemini/contents", StatusCode: tc.status, Reason: tc.reason,
+			})
+		})
+	}
+}
+
 func TestDetectChannelEndpoints_ClassifiesProtocols(t *testing.T) {
 	svc, client := setupTestChannelService(t)
 	defer client.Close()

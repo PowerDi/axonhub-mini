@@ -24,7 +24,7 @@ func createGeminiTestChannels(t *testing.T, ctx context.Context, client *ent.Cli
 		SetName("Gemini Native").
 		SetBaseURL("https://generativelanguage.googleapis.com").
 		SetCredentials(objects.ChannelCredentials{APIKey: "test-key-1"}).
-		SetSupportedModels([]string{"gemini-2.0-flash", "gemini-2.5-pro"}).
+		SetSupportedModels([]string{"gemini-2.0-flash", "gemini-2.5-pro", "gemini-2.5-flash"}).
 		SetDefaultTestModel("gemini-2.0-flash").
 		SetStatus(channel.StatusEnabled).
 		Save(ctx)
@@ -52,7 +52,7 @@ func createGeminiTestChannels(t *testing.T, ctx context.Context, client *ent.Cli
 		SetName("Gemini Vertex").
 		SetBaseURL("https://us-central1-aiplatform.googleapis.com").
 		SetCredentials(objects.ChannelCredentials{APIKey: "test-key-3"}).
-		SetSupportedModels([]string{"gemini-2.0-flash", "gemini-2.5-pro"}).
+		SetSupportedModels([]string{"gemini-2.0-flash", "gemini-2.5-pro", "gemini-2.5-flash"}).
 		SetDefaultTestModel("gemini-2.0-flash").
 		SetStatus(channel.StatusEnabled).
 		Save(ctx)
@@ -98,6 +98,91 @@ func TestGoogleNativeToolsSelector_Select_WithGoogleNativeTools(t *testing.T) {
 	require.Contains(t, channelIDs, channels[0].ID, "Gemini native channel should be included")
 	require.Contains(t, channelIDs, channels[2].ID, "Gemini Vertex channel should be included")
 	require.NotContains(t, channelIDs, channels[1].ID, "Gemini OpenAI channel should be excluded")
+}
+
+func TestGoogleNativeToolsSelector_Select_MultiprotocolGeminiEndpoint(t *testing.T) {
+	ctx, client := setupTest(t)
+	defer client.Close()
+
+	channels := createGeminiTestChannels(t, ctx, client)
+	multi, err := client.Channel.Create().
+		SetType(channel.TypeOpenaiMultiprotocol).
+		SetName("OpenAI Multiprotocol with Gemini").
+		SetBaseURL("https://provider.example/v1").
+		SetEndpoints([]objects.ChannelEndpoint{{APIFormat: llm.APIFormatGeminiContents.String()}}).
+		SetCredentials(objects.ChannelCredentials{APIKey: "test-key"}).
+		SetSupportedModels([]string{"gemini-2.5-flash"}).
+		SetDefaultTestModel("gemini-2.5-flash").
+		SetStatus(channel.StatusEnabled).
+		Save(ctx)
+	require.NoError(t, err)
+
+	selector := WithGoogleNativeToolsSelector(NewDefaultSelector(
+		newTestChannelServiceForChannels(client),
+		newTestModelService(client),
+		newTestSystemService(client),
+	))
+	req := &llm.Request{
+		Model:       "gemini-2.5-flash",
+		APIFormat:   llm.APIFormatGeminiContents,
+		RequestType: llm.RequestTypeChat,
+		Tools:       []llm.Tool{{Type: llm.ToolTypeGoogleSearch, Google: &llm.GoogleTools{Search: &llm.GoogleSearch{}}}},
+	}
+	for _, stream := range []bool{false, true} {
+		req.Stream = &stream
+		result, err := selector.Select(ctx, req)
+		require.NoError(t, err)
+		channelFormats := make(map[int]string)
+		for _, candidate := range result {
+			channelFormats[candidate.Channel.ID] = candidate.APIFormat
+		}
+		require.Equal(t, map[int]string{
+			channels[0].ID: llm.APIFormatGeminiContents.String(),
+			channels[2].ID: llm.APIFormatGeminiContents.String(),
+			multi.ID:       llm.APIFormatGeminiContents.String(),
+		}, channelFormats)
+	}
+}
+
+func TestGoogleNativeToolsSelector_MultiprotocolModelPolicyCanDisableGeminiEndpoint(t *testing.T) {
+	ctx, client := setupTest(t)
+	defer client.Close()
+
+	channels := createGeminiTestChannels(t, ctx, client)
+	multi, err := client.Channel.Create().
+		SetType(channel.TypeOpenaiMultiprotocol).
+		SetName("OpenAI Multiprotocol with restricted Gemini").
+		SetBaseURL("https://provider.example/v1").
+		SetEndpoints([]objects.ChannelEndpoint{{APIFormat: llm.APIFormatGeminiContents.String()}}).
+		SetCredentials(objects.ChannelCredentials{APIKey: "test-key"}).
+		SetSupportedModels([]string{"gemini-2.5-flash"}).
+		SetDefaultTestModel("gemini-2.5-flash").
+		SetSettings(&objects.ChannelSettings{ModelAPIFormatPolicies: []objects.ModelAPIFormatPolicy{{
+			Model: "gemini-2.5-flash",
+			Allow: []string{llm.APIFormatAnthropicMessage.String()},
+		}}}).
+		SetStatus(channel.StatusEnabled).
+		Save(ctx)
+	require.NoError(t, err)
+
+	selector := WithGoogleNativeToolsSelector(NewDefaultSelector(
+		newTestChannelServiceForChannels(client),
+		newTestModelService(client),
+		newTestSystemService(client),
+	))
+	result, err := selector.Select(ctx, &llm.Request{
+		Model:       "gemini-2.5-flash",
+		APIFormat:   llm.APIFormatGeminiContents,
+		RequestType: llm.RequestTypeChat,
+		Tools:       []llm.Tool{{Type: llm.ToolTypeGoogleSearch, Google: &llm.GoogleTools{Search: &llm.GoogleSearch{}}}},
+	})
+	require.NoError(t, err)
+	require.Len(t, result, 2)
+	channelIDs := []int{result[0].Channel.ID, result[1].Channel.ID}
+	require.NotContains(t, channelIDs, multi.ID)
+	require.Contains(t, channelIDs, channels[0].ID)
+	require.Contains(t, channelIDs, channels[2].ID)
+	require.NotContains(t, channelIDs, channels[1].ID)
 }
 
 // TestGoogleNativeToolsSelector_Select_WithoutGoogleNativeTools tests that all channels are returned when no Google native tools.
