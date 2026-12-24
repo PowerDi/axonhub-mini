@@ -76,6 +76,7 @@ const requestFormatConditionOptions = [
   'openai/audio_translations',
   'anthropic/messages',
   'gemini/contents',
+  'gemini/interactions',
   'gemini/embeddings',
   'aisdk/text',
   'aisdk/datastream',
