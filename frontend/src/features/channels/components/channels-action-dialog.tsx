@@ -129,6 +129,7 @@ import { mergeChannelSettingsForUpdate } from '../utils/merge';
 import { isValidModelPattern, matchesModelPattern } from '../utils/pattern';
 import { ApiKeyStrategyFields, type APIKeyStrategyValue } from './channel-api-key-strategy';
 import { ChannelModelAliases } from './channel-model-preview';
+import { buildFetchModelsProxy } from './channels-fetch-models-proxy';
 import { ProxyType } from './channels-proxy-dialog';
 import { CopilotDeviceFlow } from './copilot-device-flow';
 import { ManualModelBadge } from './manual-model-badge';
@@ -792,10 +793,11 @@ export function ChannelsActionDialog({
 
   // Memoized proxy config for OAuth exchange
   const proxyConfig: ProxyConfig | undefined = useMemo(() => {
-    if (proxyType === ProxyType.URL && proxyUrl) {
+    const trimmedProxyUrl = proxyUrl.trim();
+    if (proxyType === ProxyType.URL && trimmedProxyUrl) {
       return {
         type: proxyType,
-        url: proxyUrl,
+        url: trimmedProxyUrl,
         ...(proxyUsername && { username: proxyUsername }),
         ...(proxyPassword && { password: proxyPassword }),
       };
@@ -2207,6 +2209,11 @@ export function ChannelsActionDialog({
       return;
     }
 
+    if (!isEdit && proxyType === ProxyType.URL && !proxyUrl.trim()) {
+      toast.error(t('channels.dialogs.proxy.fields.url.required'));
+      return;
+    }
+
     const generation = ++catalogGeneration.current;
     try {
       // For OAuth-based providers (like Copilot), prefer oauthApiKey first
@@ -2230,6 +2237,7 @@ export function ChannelsActionDialog({
         channelType,
         baseURL,
         apiKey: sameSavedClaudeOAuth ? undefined : firstApiKey || undefined,
+        proxy: requestProxyConfig,
         projectID: selectedVertexCredential?.projectID.trim() || undefined,
         region: selectedVertexCredential?.region?.trim() || undefined,
         channelID: includeChannelID ? currentRow?.id : undefined,
@@ -2276,7 +2284,7 @@ export function ChannelsActionDialog({
     } catch (_error) {
       // Error is already handled by the mutation
     }
-  }, [fetchModels, form, isEdit, currentRow, authMode, selectedApiFormat, realtimeHost, keepSavedClaudeOAuth, requestProxyConfig, proxyConfig, proxyType]);
+  }, [fetchModels, form, isEdit, currentRow, authMode, selectedApiFormat, realtimeHost, keepSavedClaudeOAuth, requestProxyConfig, proxyType]);
 
   const handleSyncNow = useCallback(async () => {
     if (!currentRow) return [];
